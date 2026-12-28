@@ -1,0 +1,47 @@
+namespace blud
+
+priv fn refusal_of(text: str) -> str {
+    try {
+        let _ = parse_config(text)?
+        ""
+    } catch { Refusal { message } => message }
+}
+
+test "the file of blud init is valid with all its options" {
+    let lines = [line.strip_prefix("# ") ?? line.clone() for line in CONFIG_START.lines()]
+    // Its sentences are no TOML.
+    let text = std.text.join([line.clone() for line in lines if line.contains(" = ") || line.starts_with("[")], "\n")
+    let config = parse_config(text)?
+    assert config.url == "https://example.com/docs/"
+    assert config.exclude == ["pkg/internal"]
+    assert config.links.len() == 1
+    assert config.footer_links[0].href == "LICENSE"
+    assert config.accent.dark == "#ff8080"
+    assert config.code_font == "JetBrains Mono, monospace"
+}
+
+test "nothing has to be given" {
+    let config = parse_config("")?
+    assert config.docs == "docs"
+    assert config.has_source && config.has_agents && config.has_toggle && config.has_credit
+}
+
+test "what is wrong is said with its name" {
+    assert refusal_of("theme.acent = \"red\"").contains("no option theme.acent. There are: theme.accent")
+    assert refusal_of("links = [{ txt = \"x\" }]").contains("links.txt")
+    assert refusal_of("links = [{ text = \"x\" }]").contains("needs text and href")
+    assert refusal_of("title = 1").contains("title is a text")
+    assert refusal_of("theme = 1").contains("theme is a table")
+    assert refusal_of("source = \"no\"").contains("true or false")
+    assert refusal_of("visibility = \"some\"").contains("auto, all, public")
+    assert refusal_of("theme.accent = \"deep red\"").contains("red, orange")
+    assert refusal_of("logo = { light = \"a.svg\" }").contains("both light and dark")
+    assert refusal_of("url = \"example.com\"").contains("https://")
+    assert refusal_of("a = ").starts_with("blud.toml:1:")
+}
+
+test "paths stay in the project, and values in their declaration" {
+    for path in ["../x", "/etc", ".", "", "a/../../b"] { assert refusal_of("css = \"$path\"").contains("inside of the project") }
+    for value in ["red; } body { display: none", "#fff</style>", "rgb(0;0)"] { assert refusal_of("theme.font = \"$value\"").contains("one value of CSS") }
+    assert refusal_of("theme.accent = \"rgb(0 0 0); }\"").contains("one value of CSS")
+}

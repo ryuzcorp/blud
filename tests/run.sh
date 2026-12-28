@@ -19,6 +19,7 @@ refuses() { # name text command...
 }
 
 cp -R tests/project "$work/project"
+# The project of the first runs has no blud.toml.
 "$blud" build "$work/project" -o "$work/site" || fail "builds"
 if python3 tests/site.py "$work/site"; then ok "links, ids and tags"; else fail "links, ids and tags"; fi
 
@@ -45,6 +46,61 @@ has "and a list" site/llms.txt api/shapes/struct.Circle.md
 hasnt "--public hides what is private in an app" site/assets/search.js draw.line
 has "--title names the site" site/index.html 'A &amp; B'
 has "--url makes a sitemap" site/sitemap.xml https://example.com/docs/api/shapes/struct.Circle.html
+
+cp -R "$work/project" "$work/own"
+"$blud" init "$work/own" >/dev/null && "$blud" build "$work/own" >/dev/null || fail "init"
+refuses "init keeps what is there" "already" "$blud" init "$work/own"
+cat >"$work/own/blud.toml" <<'TOML'
+title = "Mine"
+description = "All of it."
+out = "public"
+exclude = ["shapes/src/solid.blood"]
+source = false
+agents = false
+repository = "https://github.com/you/mine"
+branch = "main"
+logo = { light = "docs/logo.svg", dark = "docs/night.svg", text = "" }
+icon = "docs/logo.svg"
+banner = "New: the [start](docs/start.md)"
+links = [{ text = "Circle", href = "shapes.Circle" }, { text = "Blog", href = "https://example.com" }]
+css = "docs/own.css"
+head = "docs/head.html"
+[footer]
+text = "(c) you"
+links = [{ text = "License", href = "LICENSE" }]
+credit = false
+[theme]
+accent = { light = "teal", dark = "#6bf" }
+mode = "dark"
+toggle = false
+radius = "none"
+font = "Inter, sans-serif"
+TOML
+echo '<svg xmlns="http://www.w3.org/2000/svg"/>' | tee "$work/own/docs/logo.svg" >"$work/own/docs/night.svg"
+echo '.mine { color: red }' >"$work/own/docs/own.css"
+echo '<meta name="mine" content="1">' >"$work/own/docs/head.html"
+printf '\n![A drawing](logo.svg)\n' >>"$work/own/docs/more/../start.md"
+"$blud" build "$work/own" >/dev/null || fail "builds with a blud.toml"
+if python3 tests/site.py "$work/own/public"; then ok "a site with a blud.toml"; else fail "a site with a blud.toml"; fi
+has "a logo for each theme" own/public/index.html 'class="logo on-dark" src="assets/logo-dark.svg"'
+has "an image of a guide is in the site" own/public/guide/start.html 'src="../files/docs/logo.svg"'
+has "the banner leads to a guide" own/public/api/shapes/index.html 'href="../../guide/start.html">start</a>'
+has "a link leads to an item" own/public/index.html 'href="api/shapes/struct.Circle.html">Circle</a>'
+has "a guide can be edited" own/public/guide/start.html 'https://github.com/you/mine/edit/main/docs/start.md'
+has "one theme without a choice" own/public/index.html 'data-theme="dark" data-mode="dark" data-fixed'
+has "HTML of its own" own/public/index.html '<meta name="mine" content="1">'
+has "CSS of its own" own/public/assets/blud.css '.mine { color: red }'
+has "colors of its own" own/public/assets/blud.css '--link: #115e59'
+hasnt "no credit" own/public/index.html 'Made with'
+hasnt "what is excluded is left out" own/public/assets/search.js Cube
+for file in src llms.txt index.md; do if [[ -e $work/own/public/$file ]]; then fail "$file is off"; else ok "$file is off"; fi; done
+"$blud" build "$work/own" -o "$work/named" --title Other >/dev/null && has "an option goes before the file" named/index.html '<title>Other</title>'
+echo 'titel = "x"' >"$work/own/blud.toml"
+refuses "a wrong name" "there is no option titel" "$blud" build "$work/own"
+echo 'title = ' >"$work/own/blud.toml"
+refuses "no TOML" "blud.toml:1:" "$blud" build "$work/own"
+echo 'links = [{ text = "x", href = "docs/nope.md" }]' >"$work/own/blud.toml"
+refuses "a link to nowhere" "leads nowhere" "$blud" build "$work/own"
 
 refuses "a folder with other files" "did not make" "$blud" build "$work/project" -o "$work/project"
 if [[ -e $work/project/shapes/src/lib.blood ]]; then ok "and leaves it alone"; else fail "and leaves it alone"; fi

@@ -32,6 +32,11 @@ runs:
           sudo apt-get update -qq
           # shellcheck disable=SC2086 # several names
           sudo apt-get install -y -qq "${packages[@]}" $PACKAGES
+          if [[ -n $LLVM ]]; then
+            # For musl on arm64 clang does not find what it takes from GCC, and Blood starts it without our environment.
+            echo "--gcc-install-dir=$(dirname "$(gcc -print-libgcc-file-name)")" |
+              sudo tee "/usr/lib/llvm-$LLVM/bin/$(uname -m)-unknown-linux-musl.cfg" >/dev/null
+          fi
         fi
         archive=blood-$VERSION-$platform.tar.gz
         curl -fsSL -o "$RUNNER_TEMP/$archive" "https://github.com/anomalyco/blood/releases/download/v$VERSION/$archive"

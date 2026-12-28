@@ -40,14 +40,26 @@ test "the comment above a namespace is about the file" {
 }
 
 test "a guide has the title of its front matter, its heading or its file" {
-    let guide = read_guide("docs/a/first-steps.md", "---\ntitle: \"Go: now\"\norder: 2\n---\n\n# Go: now\n\nText.\n")
+    let guide = read_guide("docs", "docs/a/first-steps.md", "---\ntitle: \"Go: now\"\norder: 2\n---\n\n# Go: now\n\nText.\n")
     assert guide.path == "a/first-steps"
     assert guide.title == "Go: now"
     assert guide.order == 2
     assert guide.text == "Text.\n"
-    assert read_guide("docs/x.md", "# Hi\nText.").title == "Hi"
-    assert read_guide("docs/first-steps.md", "Text.").title == "First steps"
-    for text in ["", "---\n", "---\n---\n", "---\n\n---\n", "# ", "#"] { let _ = read_guide("docs/x.md", text) }
+    assert read_guide("docs", "docs/x.md", "# Hi\nText.").title == "Hi"
+    assert read_guide("docs", "docs/first-steps.md", "Text.").title == "First steps"
+    for text in ["", "---\n", "---\n---\n", "---\n\n---\n", "# ", "#"] { let _ = read_guide("docs", "docs/x.md", text) }
+}
+
+test "guides are in groups, in the order of the first of each" {
+    provide { std.sys.MemFs } {
+        put_all([("/w/docs/b.md", "---\norder: 2\n---\nText."), ("/w/docs/deep/how-to/x.md", "---\norder: 1\n---\nText."), ("/w/docs/a.md", "Text."), ("/w/docs/deep/how-to/y.md", "Text."), ("/w/docs/c.md", "---\ngroup: More\nlabel: Sea\n---\nText.")])?
+        let guides = read_guides("/w", "docs")?
+        assert [guide.path.clone() for guide in guides] == ["deep/how-to/x", "deep/how-to/y", "b", "a", "c"]
+        assert guides[0].group == "How to"
+        assert guides[2].group == "Guides"
+        assert guides[4].group == "More"
+        assert guides[4].label == "Sea"
+    }
 }
 
 test "the address of a repository, without what may be secret in it" {

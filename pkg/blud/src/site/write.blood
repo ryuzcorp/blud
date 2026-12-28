@@ -21,7 +21,7 @@ priv struct Built {
 }
 
 /// Only these are blud's. What else is in the folder stays, such as `CNAME` or `.git`.
-priv const OURS: [str; 13] = ["api", "guide", "examples", "src", "assets", "index.html", "index.md", "404.html", "llms.txt", "sitemap.xml", ".nojekyll",
+priv const OURS: [str; 14] = ["api", "guide", "examples", "src", "files", "assets", "index.html", "index.md", "404.html", "llms.txt", "sitemap.xml", ".nojekyll",
     "robots.txt", ".blud"]
 
 /// Makes `out` ready: without the pages of the last build, which may be of things that are gone. A folder with files that blud did not
@@ -51,7 +51,7 @@ priv fn tasks_of(site: Site) -> Vec<Task> {
     for i in 0..project.examples.len() { tasks.push(.Example(i)) }
     for i in 0..site_namespaces(site).len() { tasks.push(.Namespace(i)) }
     for i in 0..project.items.len() { if has_page(site, project.items[i]) { tasks.push(.Item(i)) } }
-    for i in 0..project.sources.len() { tasks.push(.Source(i)) }
+    if project.config.has_source { for i in 0..project.sources.len() { tasks.push(.Source(i)) } }
     tasks
 }
 
@@ -80,17 +80,17 @@ priv fn write_page(site: Site, task: Task, out: str, url: str) -> Written needs 
     if task is .Missing { html = html.replace("<head>", "<head><base href=\"${escaped(url)}\">") }
     let failure = try {
         put(std.path.join(out, page.path), html)?
-        if !page.markdown.is_empty() { put(std.path.join(out, markdown_path(page.path)), page.markdown)? }
+        if site.project.config.has_agents && !page.markdown.is_empty() { put(std.path.join(out, markdown_path(page.path)), page.markdown)? }
         ""
     } catch { std.sys.IoError { path, kind } => "cannot write $path: $kind" }
     Written { path: page.path.clone(), summary: page.summary.clone(), failure: failure }
 }
 
 /// `Fs.write` would make a file that only its owner may read, and that is no use on a web server.
-priv fn put(path: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+priv fn put(path: str, bytes: [u8]) needs { std.sys.Fs } fails { std.sys.IoError } {
     let file = std.sys.Fs.open(path, .Truncate)?
     defer { let _ = try std.sys.Fs.close(file) }
-    std.sys.Fs.write_all(file, text)?
+    std.sys.Fs.write_all(file, bytes)?
 }
 
 /// The folder of a page, which is made before any page is.
@@ -121,9 +121,10 @@ priv fn write_site(site: Site, out: str, url: str) -> Built needs { std.sys.Fs, 
 
     let entries = entries_of(site, tasks, written)
     put(std.path.join(out, "assets/search.js"), search_script(entries))?
-    put(std.path.join(out, "assets/blud.css"), THEME_CSS)?
+    put(std.path.join(out, "assets/blud.css"), "$THEME_CSS${theme_css(project.config)}${project.css}")?
+    copy_files(project, out)?
     put(std.path.join(out, "assets/blud.js"), THEME_JS)?
-    put(std.path.join(out, "llms.txt"), llms_text(project, home_summary(project), entries, url))?
+    if project.config.has_agents { put(std.path.join(out, "llms.txt"), llms_text(project, home_summary(project), entries, url))? }
     // Without it GitHub Pages leaves out files, and takes longer.
     put(std.path.join(out, ".nojekyll"), "")?
     if !url.is_empty() {
@@ -131,6 +132,18 @@ priv fn write_site(site: Site, out: str, url: str) -> Built needs { std.sys.Fs, 
         put(std.path.join(out, "sitemap.xml"), sitemap(paths, url))?
     }
     Built { pages: written.len(), items: project.items.len() }
+}
+
+/// The logo and the icon, and the images of the pages.
+priv fn copy_files(project: Project, out: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let logo = project.config.logo
+    let files: Vec<(str, str)> = [(logo.light.clone(), asset_name("logo", logo.light)), (project.config.icon.clone(), asset_name("icon", project.config.icon))]
+    if logo.dark != logo.light { files.push((logo.dark.clone(), asset_name("logo-dark", logo.dark))) }
+    for path in project.images {
+        std.sys.Fs.make_dir_all(std.path.join(out, "files/${parent_of(path)}"))?
+        files.push((path.clone(), "files/$path"))
+    }
+    for (from, to) in files { if !from.is_empty() { put(std.path.join(out, to), std.sys.Fs.read(std.path.join(project.root, from))?)? } }
 }
 
 priv fn entries_of(site: Site, tasks: [Task], written: [Written]) -> Vec<Entry> {

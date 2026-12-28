@@ -3,21 +3,22 @@ namespace blud
 
 /// Folders that never have sources: what is made, and what is hidden.
 priv const NOT_READ: [str; 6] = ["node_modules", "bin", "dist", "site", "target", "vendor"]
+priv const IMAGES: [str; 7] = [".svg", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".avif"]
 /// Packages in these are no part of the reference.
 priv const NOT_REFERENCE: [str; 6] = ["examples", "example", "tests", "test", "bench", "benches"]
 
 /// Everything but the items.
-priv fn read_project(path: str, visibility: Visibility, title: str) -> Project needs { std.sys.Fs, std.sys.Process } fails { Refusal } {
-    try { read_files(path, visibility, title)? } catch {
+priv fn read_project(root: str, config: Config) -> Project needs { std.sys.Fs, std.sys.Process } fails { Refusal } {
+    try { read_files(root, config)? } catch {
         std.sys.IoError { path: broken, kind } => fail Refusal { message: "cannot read $broken: $kind" },
         _ => ?,
     }
 }
 
-priv fn read_files(path: str, visibility: Visibility, title: str) -> Project needs { std.sys.Fs, std.sys.Process } fails { Refusal, std.sys.IoError } {
-    let root = find_root(path)?
-    let project = Project { root: root.clone(), title: "" }
+priv fn read_files(root: str, config: Config) -> Project needs { std.sys.Fs, std.sys.Process } fails { Refusal, std.sys.IoError } {
+    let project = Project { root: root.clone(), config: config.clone(), title: "" }
     for dir in package_folders(root)? {
+        if is_excluded(config, dir) { continue }
         let manifest = read_text(std.path.join(std.path.join(root, dir), "package.blood"))?
         let name = manifest_text(manifest, "Package", "name")
         let index = project.packages.len()
@@ -29,12 +30,13 @@ priv fn read_files(path: str, visibility: Visibility, title: str) -> Project nee
             readme: if dir.is_empty() { "" } else { read_if_there(std.path.join(std.path.join(root, dir), "README.md"))? },
         }
         for file in source_files(root, dir)? {
+            if is_excluded(config, file) { continue }
             let text = read_text(std.path.join(root, file))?
             if has_main(text) { package.is_app = true }
             read_file_docs(text, file, mut project.file_docs)
             project.sources.push(Source { path: file.clone(), text, package: index })
         }
-        package.shows_private = match visibility {
+        package.shows_private = match config.visibility {
             .Auto => package.is_app,
             .All => true,
             .Public => false,
@@ -42,12 +44,51 @@ priv fn read_files(path: str, visibility: Visibility, title: str) -> Project nee
         project.packages.push(package)
     }
     if project.sources.is_empty() { fail Refusal { message: "$root has no Blood sources outside of its examples and tests" } }
-    name_project(mut project, title)
+    name_project(mut project, config.title)
     project.readme = read_if_there(std.path.join(root, "README.md"))?
-    project.guides = read_guides(root)?
-    project.examples = read_examples(root)?
-    project.repository = read_repository(root)
+    if !config.docs.is_empty() { project.guides = read_guides(root, config.docs)? }
+    if !config.examples.is_empty() { project.examples = read_examples(root, config.examples)? }
+    project.repository = read_repository(root, config.repository)
+    project.images = read_images(project)?
+    if !config.css.is_empty() { project.css = read_text(std.path.join(root, config.css))? }
+    if !config.head.is_empty() { project.head = read_text(std.path.join(root, config.head))? }
+    for path in [config.logo.light.clone(), config.logo.dark.clone(), config.icon.clone()] {
+        if !path.is_empty() && !std.sys.Fs.exists(std.path.join(root, path))? { fail Refusal { message: "$CONFIG_FILE: there is no $path" } }
+    }
+    if config.icon.is_empty() { project.config.icon = find_icon(root, config.docs)? }
     project
+}
+
+/// One that has the usual name does not have to be in `blud.toml`.
+priv fn find_icon(root: str, docs: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    for folder in ["", docs.clone()] {
+        for name in ["icon.svg", "favicon.svg", "icon.png", "favicon.png", "favicon.ico"] {
+            let path = std.path.join(folder, name)
+            if std.sys.Fs.exists(std.path.join(root, path))? { return path }
+        }
+    }
+    ""
+}
+
+priv fn is_excluded(config: Config, path: str) -> bool { config.exclude.any({ one => path == one || path.starts_with("$one/") }) }
+
+/// Images are looked for only if there is a text that may show one.
+priv fn read_images(project: Project) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let texts = [guide.text.clone() for guide in project.guides]
+    texts.push(project.readme.clone())
+    for package in project.packages { texts.push(package.readme.clone()) }
+    for example in project.examples { texts.push(example.text.clone()) }
+    if !texts.any({ text => IMAGES.any({ end => text.contains(end) }) }) { return [] }
+    let found: Vec<str> = []
+    add_images(project.root, "", mut found)?
+    [path.clone() for path in found if texts.any({ text => text.contains(std.path.file_name(path) ?? path) })]
+}
+
+priv fn add_images(root: str, dir: str, mut found: Vec<str>) needs { std.sys.Fs } fails { std.sys.IoError } {
+    for entry in std.sys.Fs.list(std.path.join(root, dir))? {
+        let path = std.path.join(dir, entry.name)
+        if entry.kind is .Dir { if is_read(entry.name) || entry.name == ".github" { add_images(root, path, mut found)? } } else if IMAGES.any({ end => entry.name.ends_with(end) }) { found.push(path) }
+    }
 }
 
 /// The nearest folder with a workspace, or else with a package.
@@ -196,9 +237,11 @@ priv fn name_project(mut project: Project, title: str) {
 }
 
 /// Where `origin` is on the web. Without Git, or on a host whose addresses blud does not know, there are no links to it.
-priv fn read_repository(root: str) -> Repository needs { std.sys.Process } {
+priv fn read_repository(root: str, given: str) -> Repository needs { std.sys.Process } {
     let commit = git(root, ["rev-parse", "HEAD"])
-    let url = web_address(git(root, ["remote", "get-url", "origin"]))
+    let url = if given.is_empty() { web_address(git(root, ["remote", "get-url", "origin"])) } else { given.strip_suffix("/") ?? given.clone() }
+    // A copy without Git, of a repository that blud.toml names.
+    if !given.is_empty() && commit.is_empty() { commit = "HEAD" }
     if commit.is_empty() || url.is_empty() { Repository {} } else { Repository { url, commit } }
 }
 

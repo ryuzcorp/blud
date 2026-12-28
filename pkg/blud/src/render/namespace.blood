@@ -48,9 +48,10 @@ priv fn namespace_page(site: Site, name: str) -> Page {
         if at == main || file.space != name || file.doc.is_empty() { continue }
         let title = std.path.file_name(file.file) ?? file.file.clone()
         let id = "file-${at}"
-        out.push_str("<section class=\"file\"><h2 id=\"${id}\"><a class=\"anchor\" href=\"#${id}\">${escaped(title)}</a> <a class=\"source\" href=\"")
-        write_href(path, source_path(file.file), mut out)
-        out.push_str("\">source</a></h2>\n")
+        out.push_str("<section class=\"file\"><h2 id=\"${id}\"><a class=\"anchor\" href=\"#${id}\">${escaped(title)}</a>")
+        let href = source_href(site, path, file.file, 0)
+        if !href.is_empty() { out.push_str(" <a class=\"source\" href=\"${href}\">source</a>") }
+        out.push_str("</h2>\n")
         headings.push(Heading { level: 2, id: id.clone(), text: title.clone() })
         markdown.push_str("## ${title}\n\n")
         let below: Vec<Heading> = []
@@ -70,8 +71,8 @@ priv fn write_part(site: Site, text: str, place: TextPlace, mut headings: Vec<He
 
 priv fn write_list(title: str, id: str, entries: [Entry], page: str, mut headings: Vec<Heading>, mut out: Vec<u8>, mut markdown: Vec<u8>) {
     if entries.is_empty() { return }
-    headings.push(Heading { level: 2, id: id.clone(), text: title.clone() })
-    out.push_str("<section class=\"group\"><h2 id=\"${id}\">${title}</h2>\n<dl class=\"items\">\n")
+    headings.push(Heading { level: 2, id: "all-${id}", text: title.clone() })
+    out.push_str("<section class=\"group\"><h2 id=\"all-${id}\">${title}</h2>\n<dl class=\"items\">\n")
     markdown.push_str("## ${title}\n\n")
     for entry in entries {
         out.push_str("<div><dt><a href=\"")

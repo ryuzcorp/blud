@@ -4,7 +4,7 @@ import { build } from "esbuild";
 import { renderToString } from "ilha";
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { theme } from "coatx/themes.stylex";
-import { colors, fonts, radii } from "coatx/tokens.stylex";
+import { colors, fonts, motion, radii, shadows } from "coatx/tokens.stylex";
 import { coats } from "./src/coats.js";
 import { Menu } from "./src/menu.js";
 import { Search } from "./src/search.js";
@@ -40,7 +40,8 @@ function dress(css: string, coats: Record<string, string>): string {
   for (const [wearer, classes] of Object.entries(coats)) {
     for (const name of new Set(classes.split(" "))) wearers.set(name, [...(wearers.get(name) ?? []), wearer]);
   }
-  const themes = new Set(["light", "dark"].flatMap((mode) => theme(mode as "light" | "dark").split(" ")));
+  // The other themes of coatx are not in a site.
+  const dark = theme("dark").split(" ").filter((name) => !theme("light").split(" ").includes(name));
   const keep = (statement: string): string => {
     const brace = statement.indexOf("{");
     const head = statement.slice(0, brace);
@@ -49,7 +50,8 @@ function dress(css: string, coats: Record<string, string>): string {
       const inside = statements(statement.slice(brace + 1, -1)).map(keep).join("");
       return inside === "" ? "" : `${head}{${inside}}`;
     }
-    if (head.includes(":root") || (head.match(/\.[\w-]+/g) ?? []).some((name) => themes.has(name.slice(1)))) return statement;
+    if (head.startsWith(":root")) return `:root${statement.slice(brace)}`;
+    if (dark.some((name) => head.startsWith(`.${name}.`))) return `:root[data-theme="dark"]${statement.slice(brace)}`;
     const [, names = "", rest = ""] = /^((?:\.[\w-]+)+)(.*)$/s.exec(head) ?? [];
     const [name = "", ...again] = names.split(".").slice(1);
     // coatx repeats a class to win over the same property without a condition.
@@ -69,11 +71,27 @@ function dress(css: string, coats: Record<string, string>): string {
 }
 
 const kebab = (name: string): string => name.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);
-const selector = (classes: string): string => classes.split(" ").map((name) => `.${name}`).join("");
 
 /// Runs before the first paint, so that a dark page does not flash. src/theme.tsx does the same later on.
-const boot = `(()=>{let m;try{m=localStorage.getItem("blud-theme")}catch{}
-if(m==="dark"||m!=="light"&&matchMedia("(prefers-color-scheme: dark)").matches){const h=document.documentElement;h.className=${JSON.stringify(theme("dark"))};h.style.colorScheme="dark"}})()`;
+const boot = `(()=>{const h=document.documentElement,d=h.dataset;let m;try{m=localStorage.getItem("blud-theme")}catch{}
+m="fixed" in d?d.mode:m||d.mode;if(m==="dark"||m!=="light"&&matchMedia("(prefers-color-scheme: dark)").matches){d.theme="dark";h.style.colorScheme="dark"}})()`;
+
+/// coatx calls its variables `--x1cbu0wf`. Here they have names, so that the style sheet of a project can set them.
+const groups: [string, object][] = [
+  ["", colors],
+  ["font-", fonts],
+  ["radius-", radii],
+  ["shadow-", shadows],
+  ["", motion],
+];
+const variables = new Map(
+  groups.flatMap(([prefix, group]) =>
+    Object.entries(group).flatMap(([name, value]) => {
+      const hashed = /^var\((--\w+)\)$/.exec(String(value))?.[1];
+      return hashed === undefined ? [] : [[hashed, `--${prefix}${kebab(name)}`] as const];
+    }),
+  ),
+);
 
 /// The licenses of the packages that these files are from.
 function licenses(files: string[]): string {
@@ -106,22 +124,17 @@ const { metafile } = await build({
 });
 const script = read("dist/blud.js");
 
-const names = [colors, fonts, radii].flatMap((group) => Object.entries(group)).filter(([, value]) => value.startsWith("var("));
 const css = [
   read("node_modules/@ui-sdk/core/dist/layer.css"),
   "@layer base;",
-  dress(read("node_modules/coatx/dist/styles.css"), coats),
-  // On the element that has the theme, because that is where the values are.
-  `:root{${names.map(([name, value]) => `--${kebab(name)}:${value};`).join("")}}`,
-  read("src/site.css").replaceAll("%THEME_DARK%", selector(theme("dark"))),
+  dress(read("node_modules/coatx/dist/styles.css"), coats).replace(/--x\w+/g, (name) => variables.get(name) ?? name),
+  read("src/site.css"),
 ].join("\n");
 write("dist/blud.css", css);
 
 const constants: Record<string, string> = {
   THEME_CSS: css,
   THEME_JS: script,
-  THEME_LIGHT: theme("light"),
-  THEME_DARK: theme("dark"),
   THEME_BOOT: boot,
   ISLAND_MENU: await renderToString(Menu, { markers: false }),
   ISLAND_SEARCH: await renderToString(Search, { markers: false }),

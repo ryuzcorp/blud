@@ -13,7 +13,7 @@ priv fn item_page(site: Site, item: Item) -> Page {
     out.push_str("<h1 class=\"title\"><span class=\"kind kind-${item.kind.word()}\">${item.kind.word()}</span> <span class=\"name\">${escaped(item.short())}</span>")
     write_marks(item, mut out)
     out.push_str("</h1>\n<p class=\"meta\"><span>${escaped(item.name)}</span>")
-    write_source_link(item, path, mut out)
+    write_source_link(site, item, path, mut out)
     out.push_str("</p>\n")
     write_declaration(site, item, path, mut out)
     if !item.doc.is_empty() {
@@ -50,11 +50,9 @@ priv fn write_marks(item: Item, mut out: Vec<u8>) {
     if item.is_derived { out.push_str(" <span class=\"mark\">derived</span>") }
 }
 
-priv fn write_source_link(item: Item, page: str, mut out: Vec<u8>) {
-    if item.line == 0 { return }
-    out.push_str(" <a class=\"source\" href=\"")
-    write_href(page, source_path(item.file), mut out)
-    out.push_str("#L${item.line}\">source</a>")
+priv fn write_source_link(site: Site, item: Item, page: str, mut out: Vec<u8>) {
+    let href = if item.line == 0 { "" } else { source_href(site, page, item.file, item.line) }
+    if !href.is_empty() { out.push_str(" <a class=\"source\" href=\"${href}\">source</a>") }
 }
 
 /// The attributes that are shown, each on its line, and the code.
@@ -79,8 +77,9 @@ priv fn write_declaration(site: Site, item: Item, page: str, mut out: Vec<u8>) {
 
 /// `<section class="members">` and its heading.
 priv fn open_section(title: str, id: str, mut headings: Vec<Heading>, mut out: Vec<u8>) {
-    out.push_str("<section class=\"members\"><h2 id=\"${id}\">${title}</h2>\n")
-    headings.push(Heading { level: 2, id: id.clone(), text: title.clone() })
+    // A method may be called `fields`, but no name has a `-`.
+    out.push_str("<section class=\"members\"><h2 id=\"all-${id}\">${title}</h2>\n")
+    headings.push(Heading { level: 2, id: "all-${id}", text: title.clone() })
 }
 
 /// The fields, variants or functions that have a doc. The others are in the declaration, which says all that there is.
@@ -116,7 +115,7 @@ priv fn write_parts(site: Site, title: str, id: str, places: [u64], page: str, m
         let name = part_id(part)
         out.push_str("<section class=\"member\" id=\"${escaped(name)}\"><h3><a class=\"anchor\" href=\"#${escaped(name)}\">${escaped(name)}</a>")
         write_marks(part, mut out)
-        write_source_link(part, page, mut out)
+        write_source_link(site, part, page, mut out)
         out.push_str("</h3>\n")
         headings.push(Heading { level: 3, id: name.clone(), text: name.clone() })
         write_declaration(site, part, page, mut out)
@@ -175,7 +174,7 @@ priv fn write_impls(site: Site, item: Item, at: u64, page: str, mut headings: Ve
         let own = if part.kind is .Impl { page.clone() } else { "" }
         write_linked_code(site, if part.kind is .Impl { header_of(part.code) } else { part.code.clone() }, CodePlace { page: page.clone(), space: part.space.clone(), own }, mut out)
         out.push_str("</code>")
-        write_source_link(part, page, mut out)
+        write_source_link(site, part, page, mut out)
         out.push_str("</div>")
         if !part.doc.is_empty() {
             out.push_str("<div class=\"prose\">")

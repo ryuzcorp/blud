@@ -1,0 +1,226 @@
+/// Reads `blud.toml`. What it does not know is refused, because a wrong name would otherwise do nothing and say nothing.
+namespace blud
+
+priv const CONFIG_FILE: str = "blud.toml"
+
+/// What `blud init` writes. Without the `# ` it has to be valid, which a test makes sure of.
+priv const CONFIG_START: str = r##"# All options of blud, each with its default or an example.
+# https://ryuzcorp.com/blud/guide/configuration.html
+
+# title = "Shapes"
+# description = "One sentence for search engines and agents."
+# url = "https://example.com/docs"
+
+# What is in the site.
+# visibility = "auto"            # or "all", with what is private, or "public"
+# exclude = ["pkg/internal"]     # files and folders left out of the reference
+# docs = "docs"                  # the folder of the guides, or false
+# examples = "examples"          # or false
+# source = true                  # pages with the source
+# agents = true                  # Markdown pages and llms.txt
+# out = "site"
+
+# Where the project is on the web. Without it, blud asks Git.
+# repository = "https://github.com/you/shapes"
+# branch = "main"                # adds "Edit this page" to guides
+
+# What is around every page.
+# logo = "docs/logo.svg"         # or { light = "..", dark = "..", text = "Shapes" }
+# icon = "docs/icon.svg"
+# banner = "Version 2 is out: [what is new](docs/changes.md)"
+# links = [{ text = "Blog", href = "https://example.com/blog" }]
+# css = "docs/style.css"
+# head = "docs/head.html"
+
+# [footer]
+# text = "© 2026 You"
+# links = [{ text = "License", href = "LICENSE" }]
+# credit = true                  # "Made with blud"
+
+# [theme]
+# accent = "red"                 # orange, green, teal, blue, purple, pink, or { light = "#07c", dark = "#6bf" }
+# mode = "system"                # or "light" or "dark", until the reader chooses
+# toggle = true                  # the choice between them
+# radius = "md"                  # none, sm, md or lg
+# font = "Inter, sans-serif"
+# code_font = "JetBrains Mono, monospace"
+"##
+
+priv fn read_config(root: str) -> Config needs { std.sys.Fs } fails { Refusal, std.sys.IoError } {
+    let text = read_if_there(std.path.join(root, CONFIG_FILE))?
+    parse_config(text)?
+}
+
+priv fn parse_config(text: str) -> Config fails { Refusal } {
+    let value = try { toml.parse(text)? } catch { toml.Error { line, col, msg, .. } => fail Refusal { message: "$CONFIG_FILE:$line:$col: $msg" } }
+    let config = Config {}
+    for entry in entries_in(value, "")? {
+        let name = entry.key
+        let value = entry.value
+        match name {
+            "title" => config.title = text_in(value, name)?,
+            "description" => config.description = text_in(value, name)?,
+            "url" => config.url = site_url(text_in(value, name)?)?,
+            "out" => config.out = path_in(value, name)?,
+            "visibility" => config.visibility = match choice_in(value, name, ["auto", "all", "public"])? {
+                "all" => .All,
+                "public" => .Public,
+                _ => .Auto,
+            },
+            "exclude" => { for one in list_in(value, name)? { config.exclude.push(path_in(one, name)?) } },
+            // `false` for a project whose folder of that name is something else.
+            "docs" => config.docs = if value is .Bool(false) { "" } else { path_in(value, name)? },
+            "examples" => config.examples = if value is .Bool(false) { "" } else { path_in(value, name)? },
+            "source" => config.has_source = flag_in(value, name)?,
+            "agents" => config.has_agents = flag_in(value, name)?,
+            "repository" => config.repository = text_in(value, name)?,
+            "branch" => config.branch = text_in(value, name)?,
+            "icon" => config.icon = path_in(value, name)?,
+            "css" => config.css = path_in(value, name)?,
+            "head" => config.head = path_in(value, name)?,
+            "banner" => config.banner = text_in(value, name)?,
+            "links" => config.links = links_in_config(value, name)?,
+            "logo" => read_logo(value, mut config)?,
+            "footer" => read_footer(value, mut config)?,
+            "theme" => read_theme(value, mut config)?,
+            _ => fail unknown(name, "title, description, url, out, visibility, exclude, docs, examples, source, agents, repository, branch, logo, icon, banner, links, footer, theme, css, head"),
+        }
+    }
+    config
+}
+
+priv fn read_logo(value: toml.Value, mut config: Config) fails { Refusal } {
+    if value is .Str(_) {
+        let path = path_in(value, "logo")?
+        config.logo = Pair { light: path.clone(), dark: path.clone() }
+        return
+    }
+    for entry in entries_in(value, "logo")? {
+        let name = "logo.${entry.key}"
+        match entry.key {
+            "light" => config.logo.light = path_in(entry.value, name)?,
+            "dark" => config.logo.dark = path_in(entry.value, name)?,
+            "text" => config.logo_text = .Some(text_in(entry.value, name)?),
+            _ => fail unknown(name, "logo.light, logo.dark, logo.text"),
+        }
+    }
+    if config.logo.light.is_empty() != config.logo.dark.is_empty() { fail wrong("logo", "needs both light and dark, or is one path for both") }
+}
+
+priv fn read_footer(value: toml.Value, mut config: Config) fails { Refusal } {
+    if value is .Str(text) {
+        config.footer = text.clone()
+        return
+    }
+    for entry in entries_in(value, "footer")? {
+        let name = "footer.${entry.key}"
+        match entry.key {
+            "text" => config.footer = text_in(entry.value, name)?,
+            "links" => config.footer_links = links_in_config(entry.value, name)?,
+            "credit" => config.has_credit = flag_in(entry.value, name)?,
+            _ => fail unknown(name, "footer.text, footer.links, footer.credit"),
+        }
+    }
+}
+
+priv fn read_theme(value: toml.Value, mut config: Config) fails { Refusal } {
+    for entry in entries_in(value, "theme")? {
+        let name = "theme.${entry.key}"
+        match entry.key {
+            "accent" => {
+                if entry.value is .Str(color) { config.accent = accent_of(color)? } else {
+                    for side in entries_in(entry.value, name)? {
+                        match side.key {
+                            "light" => config.accent.light = accent_of(text_in(side.value, "$name.light")?)?.light,
+                            "dark" => config.accent.dark = accent_of(text_in(side.value, "$name.dark")?)?.dark,
+                            _ => fail unknown("$name.${side.key}", "$name.light, $name.dark"),
+                        }
+                    }
+                }
+            },
+            "mode" => config.mode = choice_in(entry.value, name, ["system", "light", "dark"])?,
+            "toggle" => config.has_toggle = flag_in(entry.value, name)?,
+            "radius" => config.radius = choice_in(entry.value, name, ["none", "sm", "md", "lg"])?,
+            "font" => config.font = css_value(text_in(entry.value, name)?, name)?,
+            "code_font" => config.code_font = css_value(text_in(entry.value, name)?, name)?,
+            _ => fail unknown(name, "theme.accent, theme.mode, theme.toggle, theme.radius, theme.font, theme.code_font"),
+        }
+    }
+}
+
+/// By name, with enough contrast on both backgrounds, or any color of CSS for both.
+priv fn accent_of(color: str) -> Pair fails { Refusal } {
+    let (light, dark) = match color {
+        "red" => ("#a3161f", "#ff8080"),
+        "orange" => ("#9a3412", "#ffb27a"),
+        "green" => ("#17693a", "#8fd19e"),
+        "teal" => ("#115e59", "#7adbd0"),
+        "blue" => ("#1d4ed8", "#93b4ff"),
+        "purple" => ("#6b21a8", "#d0a6ff"),
+        "pink" => ("#9d174d", "#ff9ccf"),
+        _ => {
+            let is_color = color.starts_with("#") || color.contains("(") || ["black", "white"].any({ name => name == color })
+            if !is_color { fail wrong("theme.accent", "is red, orange, green, teal, blue, purple, pink or a color such as \"#0a7\", and not \"$color\"") }
+            let value = css_value(color, "theme.accent")?
+            (value.clone(), value)
+        },
+    }
+    Pair { light, dark }
+}
+
+/// It goes into the style sheet as it is, so it must not end the declaration.
+priv fn css_value(text: str, name: str) -> str fails { Refusal } {
+    if text.contains(";") || text.contains("{") || text.contains("}") || text.contains("<") { fail wrong(name, "is one value of CSS, without ; and braces") }
+    text.clone()
+}
+
+/// With a slash at its end.
+priv fn site_url(url: str) -> str fails { Refusal } {
+    if url.is_empty() { return "" }
+    if !url.starts_with("https://") && !url.starts_with("http://") { fail Refusal { message: "the URL of the site has to start with https:// or http://, and is $url" } }
+    if url.ends_with("/") { url.clone() } else { "$url/" }
+}
+
+priv fn unknown(name: str, known: str) -> Refusal { Refusal { message: "$CONFIG_FILE: there is no option $name. There are: $known." } }
+
+priv fn wrong(name: str, expected: str) -> Refusal { Refusal { message: "$CONFIG_FILE: $name $expected" } }
+
+priv fn entries_in(value: toml.Value, name: str) -> Vec<toml.Entry> fails { Refusal } {
+    if value is .Table(entries) { entries.clone() } else { fail wrong(name, "is a table, as in { key = \"value\" }") }
+}
+
+priv fn text_in(value: toml.Value, name: str) -> str fails { Refusal } { if value is .Str(text) { text.clone() } else { fail wrong(name, "is a text in quotes") } }
+
+priv fn flag_in(value: toml.Value, name: str) -> bool fails { Refusal } { if value is .Bool(flag) { flag } else { fail wrong(name, "is true or false") } }
+
+priv fn list_in(value: toml.Value, name: str) -> Vec<toml.Value> fails { Refusal } { if value is .Array(items) { items.clone() } else { fail wrong(name, "is a list in [ ]") } }
+
+priv fn choice_in(value: toml.Value, name: str, known: [str]) -> str fails { Refusal } {
+    let text = text_in(value, name)?
+    if !known.any({ one => one == text }) { fail wrong(name, "is one of ${std.text.join(known.to_vec(), ", ")}, and not \"$text\"") }
+    text
+}
+
+/// Relative to the root of the project, and in it.
+priv fn path_in(value: toml.Value, name: str) -> str fails { Refusal } {
+    let path = std.path.normalize(text_in(value, name)?)
+    if path.starts_with("/") || path.starts_with("..") || path == "." || path.is_empty() { fail wrong(name, "is a path inside of the project") }
+    path
+}
+
+priv fn links_in_config(value: toml.Value, name: str) -> Vec<Link> fails { Refusal } {
+    let links: Vec<Link> = []
+    for one in list_in(value, name)? {
+        let link = Link { text: "", href: "" }
+        for entry in entries_in(one, name)? {
+            match entry.key {
+                "text" => link.text = text_in(entry.value, "$name.text")?,
+                "href" => link.href = text_in(entry.value, "$name.href")?,
+                _ => fail unknown("$name.${entry.key}", "$name.text, $name.href"),
+            }
+        }
+        if link.text.is_empty() || link.href.is_empty() { fail wrong(name, "needs text and href for each link") }
+        links.push(link)
+    }
+    links
+}

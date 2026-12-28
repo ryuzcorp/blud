@@ -30,7 +30,7 @@ blud build path/to/project
 
 The site is in `path/to/project/site`: open its `index.html`. The project has to load: if `blood check` finds a syntax error or an unknown name, blud shows the same message and leaves the last site as it is. In a fresh clone, run `blood pkg fetch` first.
 
-Add `site/` to `.gitignore`, and see how to [publish it](publish.md).
+Add `site/` to `.gitignore`, and see how to [change its look](configuration.md) and [publish it](publish.md).
 
 ## What is in it
 

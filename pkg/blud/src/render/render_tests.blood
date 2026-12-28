@@ -110,6 +110,7 @@ test "a summary is the first sentence without marks" {
     assert summary_of("# Title\n\nText\nof two lines") == "Text of two lines"
     assert summary_of("Uses 0.5 of it! Yes.") == "Uses 0.5 of it!"
     assert summary_of("> [!NOTE]\n> Aside.\n\nText.") == "Text."
+    assert summary_of("A Vec<str> of <b>names</b>.<!-- x -->") == "A Vec<str> of names."
     assert summary_of("") == ""
 }
 

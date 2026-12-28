@@ -12,8 +12,6 @@ if [[ $(uname -s) == Linux ]]; then
         if ! "$tool" --version 2>/dev/null | grep -qE '(version|LLD) 23\.'; then echo "release.sh needs $tool 23" >&2; exit 1; fi
     done
 fi
-# For another target than its own, clang may not find what it takes from GCC.
-[[ ${#target[@]} -eq 0 ]] || export CCC_OVERRIDE_OPTIONS="# ^--gcc-install-dir=$(dirname "$(gcc -print-libgcc-file-name)")"
 mkdir -p bin
 rm -f bin/blud
 blood pkg fetch

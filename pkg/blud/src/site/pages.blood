@@ -62,6 +62,7 @@ priv fn home_page(site: Site) -> Page {
 
 /// One sentence on the whole project.
 priv fn home_summary(project: Project) -> str {
+    if !project.config.description.is_empty() { return project.config.description.clone() }
     for package in project.packages { if package.name == project.title && !package.doc.is_empty() { return summary_of(package.doc) } }
     if !project.readme.is_empty() { return summary_of(project.readme) }
     if project.packages.len() == 1 { summary_of(project.packages[0].doc) } else { "" }
@@ -85,6 +86,9 @@ priv fn guide_page(site: Site, at: u64) -> Page {
     body.push_str("<div class=\"prose\">\n")
     write_prose(site, guide.text, TextPlace { page: path.clone(), space: project.title.clone(), file: guide.file.clone() }, mut headings, mut body)
     body.push_str("</div>\n")
+    if !project.config.branch.is_empty() && project.repository.url.contains("//github.com/") {
+        body.push_str("<p class=\"edit\"><a href=\"${escaped("${project.repository.url}/edit/${project.config.branch}/${guide.file}")}\">Edit this page</a></p>\n")
+    }
     if project.guides.len() > 1 {
         body.push_str("<nav class=\"pager\" aria-label=\"Guides\">")
         if at > 0 && project.guides.get_view(at - 1) is .Some(other) { body.push_str("<a rel=\"prev\" href=\"${up}guide/${escaped(other.path)}.html\">${escaped(other.title)}</a>") }
@@ -95,7 +99,7 @@ priv fn guide_page(site: Site, at: u64) -> Page {
         path: path,
         title: guide.title.clone(),
         summary: if guide.summary.is_empty() { summary_of(guide.text) } else { guide.summary.clone() },
-        crumbs: [Crumb { text: "Guides", href: "guide/${project.guides[0].path}.html" }, Crumb { text: guide.title.clone(), href: "" }],
+        crumbs: [Crumb { text: guide.group.clone(), href: "guide/${project.guides[0].path}.html" }, Crumb { text: guide.title.clone(), href: "" }],
         headings: headings,
         body: std.text.from_utf8_lossy(body),
         markdown: "# ${guide.title}\n\n${guide.text}",
@@ -129,7 +133,7 @@ priv fn example_summary(example: Example) -> str { summary_of(example.text) }
 
 priv fn example_page(site: Site, example: Example) -> Page {
     let path = "examples/${example.name}.html"
-    let folder = "examples/${example.name}/"
+    let folder = "${site_project(site).config.examples}/${example.name}/"
     let headings: Vec<Heading> = []
     let body: Vec<u8> = []
     let markdown: Vec<u8> = []

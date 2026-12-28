@@ -340,6 +340,11 @@ priv fn link_href(site: Site, place: TextPlace, dest: str, is_image: bool) -> st
         write_href(place.page, page, mut out)
         return "${std.text.from_utf8_lossy(out)}${dest[end..]}"
     }
+    if site.images.contains(path) {
+        let out: Vec<u8> = []
+        write_href(place.page, "files/$path", mut out)
+        return std.text.from_utf8_lossy(out)
+    }
     let repository = site.project.repository
     if repository.url.is_empty() { return "" }
     if !is_image { return "${file_url(repository, path)}${dest[end..]}" }
@@ -376,6 +381,8 @@ priv fn plain_text(source: [u8], mut inlines: md.Inlines) -> str {
             .EndImage => images -= 1,
             .Text { text } | .Code { text } | .Autolink { text, .. } => if images == 0 { out.push_bytes(text) },
             .Break { .. } => out.push(' '),
+            // `Vec<str>` is no HTML.
+            .Html { text } => if !is_markup(text) { out.push_bytes(text) },
             _ => (),
         }
     }

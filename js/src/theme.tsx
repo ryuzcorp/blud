@@ -1,7 +1,6 @@
 /// The choice of light, dark or the system's colors. THEME_BOOT has already applied it when this starts.
 import { atom, watch } from "ilha";
 import { SegmentedControl, SegmentedControlItem } from "@ilha/ui-sdk/segmented-control";
-import { theme } from "coatx/themes.stylex";
 
 type Mode = "light" | "system" | "dark";
 
@@ -11,11 +10,12 @@ const isMode = (value: unknown): value is Mode => value === "light" || value ===
 function read(): Mode {
   try {
     const saved = window.localStorage.getItem(KEY);
-    return isMode(saved) ? saved : "system";
+    if (isMode(saved)) return saved;
   } catch {
     // The browser keeps nothing for this page.
-    return "system";
   }
+  const { mode } = document.documentElement.dataset;
+  return isMode(mode) ? mode : "system";
 }
 
 function save(mode: Mode): void {
@@ -28,9 +28,8 @@ function save(mode: Mode): void {
 
 function apply(mode: Mode): void {
   const isDark = mode === "dark" || (mode === "system" && window.matchMedia("(prefers-color-scheme: dark)").matches);
-  const { classList, style } = document.documentElement;
-  classList.remove(...theme("light").split(" "), ...theme("dark").split(" "));
-  classList.add(...theme(isDark ? "dark" : "light").split(" "));
+  const { dataset, style } = document.documentElement;
+  dataset.theme = isDark ? "dark" : "light";
   style.colorScheme = isDark ? "dark" : "light";
 }
 

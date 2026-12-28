@@ -1,0 +1,4 @@
+# See docs/configuration.md.
+url = "https://ryuzcorp.com/blud"
+branch = "main"
+links = [{ text = "bxum's site", href = "https://ryuzcorp.com/bxum/" }]

@@ -6,36 +6,54 @@ priv const MOST_LINKS: u64 = 300
 
 priv fn frame(site: Site, page: Page) -> str {
     let project = site_project(site)
+    let config = project.config
     let root = "../".repeat(page.path.split_views("/").len() - 1)
     let out: Vec<u8> = Vec.with_capacity(page.body.len() + 16_384)
     let title = if page.title == project.title || page.path == "index.html" { escaped(project.title) } else { "${escaped(page.title)} - ${escaped(project.title)}" }
-    out.push_str("<!doctype html>\n<html lang=\"en\" class=\"${THEME_LIGHT}\" data-root=\"${root}\">\n<head><meta charset=\"utf-8\">\n")
+    out.push_str("<!doctype html>\n<html lang=\"en\" data-theme=\"${if config.mode == "dark" { "dark" } else { "light" }}\" data-mode=\"${config.mode}\"${if config.has_toggle { "" } else { " data-fixed" }} data-root=\"${root}\">\n<head><meta charset=\"utf-8\">\n")
     out.push_str("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>${title}</title>\n")
     if !page.summary.is_empty() { out.push_str("<meta name=\"description\" content=\"${escaped(page.summary)}\">\n") }
     if !site.url.is_empty() {
         out.push_str("<link rel=\"canonical\" href=\"${escaped(site.url)}${escaped(address(page.path))}\">\n<meta property=\"og:title\" content=\"${title}\">\n")
         if !page.summary.is_empty() { out.push_str("<meta property=\"og:description\" content=\"${escaped(page.summary)}\">\n") }
     }
-    if !page.markdown.is_empty() {
+    if config.has_agents && !page.markdown.is_empty() {
         out.push_str("<link rel=\"alternate\" type=\"text/markdown\" href=\"${escaped(markdown_path(std.path.file_name(page.path) ?? page.path.clone()))}\">\n")
     }
+    out.push_str(if config.icon.is_empty() { "<link rel=\"icon\" href=\"data:,\">\n" } else { "<link rel=\"icon\" href=\"${root}${escaped(asset_name("icon", config.icon))}\">\n" })
     out.push_str("<link rel=\"stylesheet\" href=\"${root}assets/blud.css\"><script>")
     out.push_str(THEME_BOOT)
-    out.push_str("</script><script defer src=\"${root}assets/blud.js\"></script></head>\n")
+    out.push_str("</script><script defer src=\"${root}assets/blud.js\"></script>\n")
+    out.push_str(project.head)
+    out.push_str("</head>\n")
     out.push_str(if page.path.starts_with("src/") { "<body class=\"wide\">\n" } else { "<body>\n" })
-    out.push_str("<a class=\"skip\" href=\"#main\">Skip to content</a>\n<header class=\"top\">\n<div data-island=\"menu\">")
+    out.push_str("<a class=\"skip\" href=\"#main\">Skip to content</a>\n")
+    write_banner(site, page.path, mut out)
+    out.push_str("<header class=\"top\">\n<div data-island=\"menu\">")
     out.push_str(ISLAND_MENU)
-    out.push_str("</div>\n<a class=\"brand\" href=\"${root}index.html\">${escaped(project.title)}")
-    if !project.version.is_empty() { out.push_str(" <span class=\"version\">${escaped(project.version)}</span>") }
-    out.push_str("</a>\n<div data-island=\"search\">")
+    out.push_str("</div>\n")
+    write_brand(site, root, mut out)
+    out.push_str("<div data-island=\"search\">")
     out.push_str(ISLAND_SEARCH)
     out.push_str("</div>\n")
-    if !project.repository.url.is_empty() {
-        out.push_str("<a class=\"repository\" href=\"${escaped(project.repository.url)}\">${if project.repository.url.contains("//github.com/") { "GitHub" } else { "Repository" }}</a>\n")
+    let elsewhere: Vec<u8> = []
+    write_elsewhere(site, page.path, mut elsewhere)
+    if !elsewhere.is_empty() {
+        out.push_str("<nav class=\"elsewhere\" aria-label=\"More\">")
+        out.push_bytes(elsewhere)
+        out.push_str("</nav>\n")
     }
-    out.push_str("<div data-island=\"theme\">")
-    out.push_str(ISLAND_THEME)
-    out.push_str("</div>\n</header>\n<div class=\"shell\">\n<nav class=\"side links\" aria-label=\"Site\">\n")
+    if config.has_toggle {
+        out.push_str("<div data-island=\"theme\">")
+        out.push_str(ISLAND_THEME)
+        out.push_str("</div>\n")
+    }
+    out.push_str("</header>\n<div class=\"shell\">\n<nav class=\"side links\" aria-label=\"Site\">\n")
+    if !elsewhere.is_empty() {
+        out.push_str("<section class=\"elsewhere\">")
+        out.push_bytes(elsewhere)
+        out.push_str("</section>\n")
+    }
     write_marked_navigation(site, page.path, mut out)
     out.push_str("</nav>\n<main id=\"main\">\n")
     if !page.crumbs.is_empty() {
@@ -48,7 +66,8 @@ priv fn frame(site: Site, page: Page) -> str {
         out.push_str("</ol></nav>\n")
     }
     out.push_str(page.body)
-    out.push_str("<footer>Made with <a href=\"https://github.com/ryuzcorp/blud\">blud</a></footer>\n</main>\n")
+    write_footer(site, page.path, mut out)
+    out.push_str("</main>\n")
     if page.headings.any({ heading => heading.level == 2 || heading.level == 3 }) {
         out.push_str("<aside class=\"toc links\" aria-label=\"On this page\"><h2>On this page</h2><ul>\n")
         write_headings(page.headings, mut out)
@@ -108,8 +127,15 @@ priv fn write_marked(text: str, page: str, mut out: Vec<u8>) {
 priv fn write_navigation(site: Site, page: str, space: str, mut out: Vec<u8>) {
     let project = site_project(site)
     if !project.guides.is_empty() {
-        out.push_str("<section><h2>Guides</h2><ul>\n")
-        for guide in project.guides { write_entry(page, "guide/${guide.path}.html", guide.title, mut out) }
+        let group = ""
+        for guide in project.guides {
+            if guide.group != group {
+                if !group.is_empty() { out.push_str("</ul></section>\n") }
+                out.push_str("<section><h2>${escaped(guide.group)}</h2><ul>\n")
+                group = guide.group.clone()
+            }
+            write_entry(page, "guide/${guide.path}.html", if guide.label.is_empty() { guide.title.clone() } else { guide.label.clone() }, mut out)
+        }
         out.push_str("</ul></section>\n")
     }
     out.push_str(if project.packages.len() > 1 { "<section><h2>Packages</h2><ul>\n" } else { "<section><h2>Reference</h2><ul>\n" })

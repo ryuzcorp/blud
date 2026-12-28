@@ -1,0 +1,101 @@
+/// What `blud.toml` changes about the look, and the links that it adds.
+namespace blud
+
+/// For the end of the style sheet. coatx takes all its colors, corners and fonts from these variables.
+priv fn theme_css(config: Config) -> str {
+    let out: Vec<u8> = []
+    out.push_str("\n:root {")
+    if !config.accent.light.is_empty() { out.push_str(" --link: ${config.accent.light};") }
+    if !config.font.is_empty() { out.push_str(" --font-sans: ${config.font};") }
+    if !config.code_font.is_empty() { out.push_str(" --font-mono: ${config.code_font};") }
+    let factor = match config.radius {
+        "none" => "0",
+        "sm" => "0.5",
+        "lg" => "1.5",
+        _ => "",
+    }
+    if !factor.is_empty() {
+        for (name, size) in [("xs", "0.25rem"), ("sm", "0.375rem"), ("md", "0.5rem"), ("lg", "0.625rem"), ("xl", "0.875rem"), ("full", "9999px")] {
+            out.push_str(" --radius-$name: calc($size * $factor);")
+        }
+    }
+    out.push_str(" }\n")
+    if !config.accent.dark.is_empty() { out.push_str(":root[data-theme=\"dark\"] { --link: ${config.accent.dark}; }\n") }
+    std.text.from_utf8_lossy(out)
+}
+
+/// Where a link of `blud.toml` leads from a page: to the name of an item, or as from a Markdown file in the root of the project. "" if
+/// there is no such thing.
+priv fn config_href(site: Site, page: str, to: str) -> str {
+    let item = find_page(site, to, "")
+    if item.is_empty() { return link_href(site, TextPlace { page: page.clone() }, to, false) }
+    let out: Vec<u8> = []
+    write_href(page, item, mut out)
+    std.text.from_utf8_lossy(out)
+}
+
+/// A link that leads nowhere is refused before anything is written.
+priv fn check_links(site: Site) fails { Refusal } {
+    let config = site.project.config
+    for links in [config.links.clone(), config.footer_links.clone()] {
+        for link in links {
+            if config_href(site, "index.html", link.href).is_empty() {
+                fail Refusal { message: "$CONFIG_FILE: the link ${link.text} leads nowhere: there is no ${link.href} in the site or the repository" }
+            }
+        }
+    }
+}
+
+/// `logo.svg` or `logo-dark.svg`, in `assets/`.
+priv fn asset_name(name: str, path: str) -> str {
+    let file = std.path.file_name(path) ?? path.clone()
+    "assets/${name}${file[file.rfind(".") ?? file.len()..]}"
+}
+
+priv fn write_links(site: Site, page: str, links: [Link], mut out: Vec<u8>) {
+    for link in links { out.push_str("<a href=\"${escaped(config_href(site, page, link.href))}\">${escaped(link.text)}</a>\n") }
+}
+
+priv fn write_brand(site: Site, root: str, mut out: Vec<u8>) {
+    let project = site_project(site)
+    let logo = project.config.logo
+    let text = project.config.logo_text ?? project.title.clone()
+    out.push_str("<a class=\"brand\" href=\"${root}index.html\"")
+    if text.is_empty() { out.push_str(" aria-label=\"${escaped(project.title)}\"") }
+    out.push('>')
+    if !logo.light.is_empty() {
+        let is_pair = logo.light != logo.dark
+        out.push_str("<img class=\"logo${if is_pair { " on-light" } else { "" }}\" src=\"${root}${escaped(asset_name("logo", logo.light))}\" alt=\"\">")
+        if is_pair { out.push_str("<img class=\"logo on-dark\" src=\"${root}${escaped(asset_name("logo-dark", logo.dark))}\" alt=\"\">") }
+    }
+    escape_html(text, mut out)
+    if !project.version.is_empty() { out.push_str(" <span class=\"version\">${escaped(project.version)}</span>") }
+    out.push_str("</a>\n")
+}
+
+priv fn write_banner(site: Site, page: str, mut out: Vec<u8>) {
+    let text = site.project.config.banner
+    if text.is_empty() { return }
+    let none: Vec<Heading> = []
+    out.push_str("<div class=\"banner prose\">")
+    write_prose(site, text, TextPlace { page: page.clone(), prefix: "banner." }, mut none, mut out)
+    out.push_str("</div>\n")
+}
+
+/// The links of the header and the one to the repository. On a narrow screen they are in the navigation.
+priv fn write_elsewhere(site: Site, page: str, mut out: Vec<u8>) {
+    let project = site_project(site)
+    let url = project.repository.url
+    write_links(site, page, project.config.links, mut out)
+    if !url.is_empty() { out.push_str("<a href=\"${escaped(url)}\">${if url.contains("//github.com/") { "GitHub" } else { "Repository" }}</a>\n") }
+}
+
+priv fn write_footer(site: Site, page: str, mut out: Vec<u8>) {
+    let config = site.project.config
+    if config.footer.is_empty() && config.footer_links.is_empty() && !config.has_credit { return }
+    out.push_str("<footer>")
+    if !config.footer.is_empty() { out.push_str("<span>${escaped(config.footer)}</span>\n") }
+    write_links(site, page, config.footer_links, mut out)
+    if config.has_credit { out.push_str("<span>Made with <a href=\"https://github.com/ryuzcorp/blud\">blud</a></span>") }
+    out.push_str("</footer>\n")
+}

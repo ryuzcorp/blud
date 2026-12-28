@@ -70,6 +70,15 @@ priv fn write_tag(site: Site, place: TextPlace, tag: str, mut writer: Writer, mu
     if !is_empty { writer.open.push(Open { tag: name, is_html: true }) }
 }
 
+/// Whether it is a tag that is not shown as text, or a comment.
+priv fn is_markup(tag: [u8]) -> bool {
+    let start: u64 = if tag.starts_with(b"</") { 2 } else { 1 }
+    let end = start
+    while end < tag.len && is_name_byte(tag[end]) { end += 1 }
+    let name = std.text.from_utf8_lossy(tag[start..end])
+    tag.starts_with(b"<!--") || HARMLESS.contains(" $name ") || DROPPED.contains(" $name ")
+}
+
 priv fn write_attributes(site: Site, place: TextPlace, text: str, mut out: Vec<u8>) {
     let bytes: [u8] = text
     let at: u64 = 0

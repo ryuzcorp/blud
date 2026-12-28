@@ -26,8 +26,8 @@ jobs:
           persist-credentials: false
       - name: Install Bless and Nub
         env:
-          BLESS: f08e460b1ed7e217aee5ca10b9162e232ec1463e
-          BLESS_VERSION: 0.1.0-beta.2
+          BLESS: bd969a07b9ceb0e4f1e9092f708f9149da92a70a
+          BLESS_VERSION: 0.1.0-beta.3
           BLESS_INSTALL_DIR: /usr/local/bin
         run: |
           curl -fsSL "https://raw.githubusercontent.com/ryuzcorp/bless/$BLESS/scripts/install.sh" | sudo -E sh
@@ -120,7 +120,7 @@ jobs:
           path: dist
       - run: tar -xzf dist/blud-*.tar.gz -C "$RUNNER_TEMP" blud
       - run: blood pkg fetch
-      - run: '"$RUNNER_TEMP/blud" build --url https://ryuzcorp.com/blud -o "$RUNNER_TEMP/site"'
+      - run: '"$RUNNER_TEMP/blud" build -o "$RUNNER_TEMP/site"'
       - if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5
         with:

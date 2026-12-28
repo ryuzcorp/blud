@@ -97,6 +97,10 @@ pub struct Guide {
     /// Relative to `docs/`, without `.md`: `start`, `advanced/links`.
     path: str
     title: str
+    /// What it is called in the navigation, or "" if that is its title.
+    label: str = ""
+    /// The heading that it is below in the navigation: that of its front matter, or else its folder.
+    group: str = "Guides"
     /// `description` of its front matter.
     summary: str = ""
     /// `order` of its front matter: guides without one come last, by name.
@@ -123,9 +127,62 @@ pub struct Repository {
     commit: str = ""
 }
 
+/// A value for light and one for dark pages, which may be the same.
+pub struct Pair {
+    light: str = ""
+    dark: str = ""
+}
+
+/// `href` is as in Markdown, relative to the root of the project, or the name of an item.
+pub struct Link {
+    text: str
+    href: str
+}
+
+/// What `blud.toml` says, and the options of the command. "" stands for what is not given.
+pub struct Config {
+    title: str = ""
+    description: str = ""
+    /// Where the site will be, with a slash at its end.
+    url: str = ""
+    out: str = "site"
+    visibility: Visibility = .Auto
+    /// Files and folders of the project that are not part of the reference.
+    exclude: Vec<str> = []
+    docs: str = "docs"
+    examples: str = "examples"
+    /// Pages with the source.
+    has_source: bool = true
+    /// Markdown pages and llms.txt.
+    has_agents: bool = true
+    repository: str = ""
+    /// For links that edit a guide.
+    branch: str = ""
+    logo: Pair = Pair {}
+    /// `.None` is the title, and "" nothing but the logo.
+    logo_text: Option<str> = .None
+    icon: str = ""
+    /// Markdown.
+    banner: str = ""
+    links: Vec<Link> = []
+    footer: str = ""
+    footer_links: Vec<Link> = []
+    has_credit: bool = true
+    accent: Pair = Pair {}
+    mode: str = "system"
+    has_toggle: bool = true
+    radius: str = "md"
+    font: str = ""
+    code_font: str = ""
+    /// Files with CSS and HTML of the project's own.
+    css: str = ""
+    head: str = ""
+}
+
 pub struct Project {
     /// The absolute path.
     root: str
+    config: Config = Config {}
     title: str
     version: str = ""
     readme: str = ""
@@ -135,6 +192,11 @@ pub struct Project {
     guides: Vec<Guide> = []
     examples: Vec<Example> = []
     repository: Repository = Repository {}
+    /// The CSS and the HTML for all pages that the project has of its own.
+    css: str = ""
+    head: str = ""
+    /// Images that a README, a guide or an example names, relative to the root of the project.
+    images: Vec<str> = []
     /// By name. Empty until `read_items`.
     items: Vec<Item> = []
 }

@@ -1,12 +1,12 @@
 ---
 title: Publish
 description: GitHub Pages, or any other place for files.
-order: 3
+order: 4
 ---
 
 A site is a folder of files with relative links. Copy it to any web server or upload it to any static host.
 
-Tell blud where it will be, and it adds a sitemap, canonical links and a page for wrong addresses:
+Tell blud where it will be, here or as `url` in [blud.toml](configuration.md), and it adds a sitemap, canonical links and a page for wrong addresses:
 
 ```sh
 blud build --url https://example.com/docs

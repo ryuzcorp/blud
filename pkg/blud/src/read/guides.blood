@@ -1,18 +1,32 @@
 /// The Markdown files of `docs/` and the folders of `examples/`.
 namespace blud
 
-priv fn read_guides(root: str) -> Vec<Guide> needs { std.sys.Fs } fails { std.sys.IoError } {
+priv fn read_guides(root: str, folder: str) -> Vec<Guide> needs { std.sys.Fs } fails { std.sys.IoError } {
     let guides: Vec<Guide> = []
     let files: Vec<str> = []
+    let path = std.path.join(root, folder)
     // `docs` may also be where a site was written, for GitHub Pages.
-    if std.sys.Fs.exists(std.path.join(root, "docs"))? && !std.sys.Fs.exists(std.path.join(root, "docs/.nojekyll"))? { add_files(root, "docs", ".md", mut files)? }
-    for file in files { guides.push(read_guide(file, read_text(std.path.join(root, file))?)) }
+    if std.sys.Fs.exists(path)? && !std.sys.Fs.exists(std.path.join(path, ".nojekyll"))? { add_files(root, folder, ".md", mut files)? }
+    for file in files { guides.push(read_guide(folder, file, read_text(std.path.join(root, file))?)) }
     guides.sort_by({ a, b => if a.order == b.order { std.text.cmp(a.path, b.path) } else { a.order.cmp(b.order) } })
-    guides
+    // A group is where its first guide is.
+    let groups: Vec<str> = []
+    for guide in guides { if !groups.any({ group => group == guide.group }) { groups.push(guide.group.clone()) } }
+    let sorted: Vec<Guide> = []
+    for group in groups { for guide in guides { if guide.group == group { sorted.push(guide.clone()) } } }
+    sorted
 }
 
-priv fn read_guide(file: str, text: str) -> Guide {
-    let guide = Guide { path: file["docs/".len()..file.len() - ".md".len()].clone(), title: "", text: text.clone(), file: file.clone() }
+/// `first-steps` as `First steps`.
+priv fn title_of(name: str) -> str {
+    let words = name.replace("-", " ").replace("_", " ")
+    if words.is_empty() { words } else { "${words[..1].clone().upper()}${words[1..]}" }
+}
+
+priv fn read_guide(folder: str, file: str, text: str) -> Guide {
+    let guide = Guide { path: file[folder.len() + 1..file.len() - ".md".len()].clone(), title: "", text: text.clone(), file: file.clone() }
+    let inner = std.path.parent(guide.path) ?? ""
+    if !inner.is_empty() { guide.group = title_of(std.path.file_name(inner) ?? inner) }
     if text.starts_with("---\n") && (try text.find_from("\n---\n", 3)) is .Ok(end) {
         for line in text[4..std.num.max(end, 4)].clone().lines() {
             let pair = line.split_once(":") ?? continue
@@ -20,6 +34,8 @@ priv fn read_guide(file: str, text: str) -> Guide {
             for quote in ["\"", "'"] { if value.len() > 1 && value.starts_with(quote) && value.ends_with(quote) { value = value[1..value.len() - 1].clone() } }
             match pair.before.trim() {
                 "title" => guide.title = value,
+                "label" => guide.label = value,
+                "group" => guide.group = value,
                 "description" => guide.summary = value,
                 "order" => guide.order = std.text.parse_u64(value) ?? guide.order,
                 _ => (),
@@ -36,19 +52,16 @@ priv fn read_guide(file: str, text: str) -> Guide {
             guide.text = start[end..].trim_start()
         }
     }
-    if guide.title.is_empty() {
-        let name = (std.path.file_name(guide.path) ?? guide.path.clone()).replace("-", " ").replace("_", " ")
-        guide.title = "${name[..1].clone().upper()}${name[1..]}"
-    }
+    if guide.title.is_empty() { guide.title = title_of(std.path.file_name(guide.path) ?? guide.path) }
     guide
 }
 
-priv fn read_examples(root: str) -> Vec<Example> needs { std.sys.Fs } fails { std.sys.IoError } {
+priv fn read_examples(root: str, name: str) -> Vec<Example> needs { std.sys.Fs } fails { std.sys.IoError } {
     let examples: Vec<Example> = []
-    let folder = std.path.join(root, "examples")
+    let folder = std.path.join(root, name)
     if !std.sys.Fs.exists(folder)? { return examples }
     for entry in std.sys.Fs.list(folder)? {
-        let path = "examples/${entry.name}"
+        let path = "$name/${entry.name}"
         let files: Vec<str> = []
         let text = ""
         if entry.kind is .Dir {

@@ -1,14 +1,17 @@
 ---
 title: The command
-description: The options of blud build.
-order: 4
+description: The options of blud build, and blud init.
+order: 5
 ---
 
 ```sh
 blud build [OPTIONS] [PROJECT]
+blud init [PROJECT]
 ```
 
-`PROJECT` is a folder with a `workspace.blood` or a `package.blood`, or one inside of it. It is the current folder if you leave it out.
+`blud init` writes a [blud.toml](configuration.md) with all options as comments.
+
+`PROJECT` is a folder with a `workspace.blood` or a `package.blood`, or one inside of it. It is the current folder if you leave it out. Options go before what `blud.toml` says.
 
 | Option | |
 | --- | --- |

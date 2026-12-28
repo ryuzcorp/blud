@@ -28,7 +28,8 @@ class Page(html.parser.HTMLParser):
                 if value in self.ids:
                     self.problem(f"id {value} is there twice")
                 self.ids.add(value)
-            if name in ("href", "src"):
+            # The empty icon, which keeps browsers from asking for /favicon.ico.
+            if name in ("href", "src") and not (tag == "link" and value == "data:,"):
                 self.links.append(value or "")
 
     def handle_startendtag(self, tag, attrs):

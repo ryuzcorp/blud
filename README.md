@@ -22,6 +22,7 @@ It needs Blood 0.0.25 in the `PATH`, and nothing else. There are binaries for Li
 
 - [Get started](docs/start.md)
 - [Write documentation](docs/writing.md)
+- [Configuration](docs/configuration.md): title, logo, links, colors, fonts and your own CSS, in one `blud.toml`
 - [Publish](docs/publish.md), on GitHub Pages or anywhere else
 - [The command](docs/command.md)
 

@@ -9,6 +9,14 @@ priv const VERSION: str = "0.1.0"
 priv enum Command {
     /// Write the site of a project.
     Build(Build),
+    /// Write a blud.toml with all options and what they do.
+    Init(Init),
+}
+
+@derive(cli.Command)
+priv struct Init {
+    @cli.Command(positional: true, value_name: "PROJECT", default: ".", help: "a folder with a workspace.blood or package.blood")
+    path: str
 }
 
 @derive(cli.Command)
@@ -31,32 +39,42 @@ priv struct Build {
 
 priv fn build(options: Build) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.tasks.Tasks } fails { Refusal, std.sys.IoError } {
     let start = std.sys.Clock.now()
-    let visibility: Visibility = if options.private { .All } else if options.public { .Public } else { .Auto }
-    let url = match options.url {
-        .Some(url) => if url.is_empty() || url.ends_with("/") { url.clone() } else { "$url/" },
-        .None => "",
-    }
-    if !url.is_empty() && !url.starts_with("https://") && !url.starts_with("http://") {
-        fail Refusal { message: "--url has to start with https:// or http://, and is $url" }
-    }
-    let project = read_project(options.path, visibility, options.title ?? "")?
-    let out = options.out ?? std.path.join(project.root, "site")
+    let root = find_root(options.path)?
+    let config = read_config(root)?
+    // What the command says goes before what the file says.
+    if options.private { config.visibility = .All } else if options.public { config.visibility = .Public }
+    if options.title is .Some(title) { config.title = title.clone() }
+    if options.url is .Some(url) { config.url = site_url(url)? }
+    let out = options.out ?? std.path.join(root, config.out)
+    let url = config.url.clone()
+    let project = read_project(root, config)?
     // Before the slow part, and before anything is removed.
     let items = read_items(project, options.blood)?
     let read = std.sys.Clock.now()
     project.items = items
-    clear_output(out)?
     let site = new_site(move project, url)
+    check_links(site)?
+    clear_output(out)?
     let built = write_site(site, out, url)?
     let end = std.sys.Clock.now()
     "$out: ${built.pages} pages, ${built.items} items in ${(end - start) / 1_000_000} ms (${(read - start) / 1_000_000} ms of it reading)"
 }
 
+priv fn init(path: str) -> str needs { std.sys.Fs } fails { Refusal, std.sys.IoError } {
+    let file = std.path.join(find_root(path)?, CONFIG_FILE)
+    if std.sys.Fs.exists(file)? { fail Refusal { message: "there is a $file already" } }
+    put(file, CONFIG_START)?
+    "$file has all options, as comments"
+}
+
 pub fn main() -> u8 {
     provide { std.sys.Host, std.tasks.PoolTasks } {
         try {
-            let .Build(options) = cli.parse_versioned<Command>("blud", VERSION, std.os.args())?
-            std.sys.Stdio.write_out("${build(options)?}\n")?
+            let done = match cli.parse_versioned<Command>("blud", VERSION, std.os.args())? {
+                .Build(options) => build(options)?,
+                .Init(options) => init(options.path)?,
+            }
+            std.sys.Stdio.write_out("$done\n")?
             0
         } catch {
             Refusal { message } => {

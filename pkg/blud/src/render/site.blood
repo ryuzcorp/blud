@@ -17,6 +17,7 @@ pub struct Site {
     summaries: Vec<str>
     /// The page of each file and folder of the project that has one.
     pages: Map<str, str>
+    images: Set<str>
     /// For each namespace, the navigation of its pages, which are all in one folder.
     navigation: Map<str, str>
 }
@@ -53,7 +54,9 @@ priv fn new_site(move project: Project, url: str) -> Site {
     for name in names { spaces.insert(name.clone(), by_space.take_or_default(name)) }
     let summaries = [summary_of(item.doc) for item in project.items]
     let pages = pages_of(project)
-    let site = Site { project, url: url.clone(), places, spaces, parts, impls, summaries, pages, navigation: Map.new() }
+    let images: Set<str> = Set.new()
+    for path in project.images { let _ = images.insert(path.clone()) }
+    let site = Site { project, images, url: url.clone(), places, spaces, parts, impls, summaries, pages, navigation: Map.new() }
     let navigation: Map<str, str> = Map.with_capacity(names.len())
     for name in names {
         let out: Vec<u8> = []
@@ -66,7 +69,8 @@ priv fn new_site(move project: Project, url: str) -> Site {
 
 priv fn pages_of(project: Project) -> Map<str, str> {
     let pages: Map<str, str> = Map.new()
-    for source in project.sources { pages.insert(source.path.clone(), source_path(source.path)) }
+    if project.config.has_source { for source in project.sources { pages.insert(source.path.clone(), source_path(source.path)) } }
+    let examples = project.config.examples
     for package in project.packages {
         if package.dir.is_empty() { continue }
         pages.insert(package.dir.clone(), space_page(package.name))
@@ -75,15 +79,15 @@ priv fn pages_of(project: Project) -> Map<str, str> {
     for example in project.examples {
         let page = "examples/${example.name}.html"
         for file in example.files { pages.insert(file.path.clone(), page.clone()) }
-        pages.insert("examples/${example.name}", page.clone())
-        pages.insert("examples/${example.name}/README.md", page)
+        pages.insert("$examples/${example.name}", page.clone())
+        pages.insert("$examples/${example.name}/README.md", page)
     }
     if !project.examples.is_empty() {
-        pages.insert("examples", "examples/index.html")
-        pages.insert("examples/README.md", "examples/index.html")
+        pages.insert(examples.clone(), "examples/index.html")
+        pages.insert("$examples/README.md", "examples/index.html")
     }
     for guide in project.guides { pages.insert(guide.file.clone(), "guide/${guide.path}.html") }
-    if !project.guides.is_empty() { pages.insert("docs", "guide/${project.guides[0].path}.html") }
+    if !project.guides.is_empty() { pages.insert(project.config.docs.clone(), "guide/${project.guides[0].path}.html") }
     pages.insert("README.md", "index.html")
     pages
 }
@@ -178,6 +182,16 @@ priv fn space_page(space: str) -> str { "api/${space_folder(space)}/index.html" 
 priv fn space_folder(space: str) -> str { if space.is_empty() { "_" } else { space.clone() } }
 
 priv fn space_title(space: str) -> str { if space.is_empty() { "No namespace" } else { space.clone() } }
+
+/// Where a line of the source is shown: on its page, or else in the repository. "" if that is nowhere.
+priv fn source_href(site: Site, page: str, file: str, line: u64) -> str {
+    let out: Vec<u8> = []
+    if site.pages.contains(file) { write_href(page, source_path(file), mut out) } else if !site.project.repository.url.is_empty() {
+        escape_html(file_url(site.project.repository, file), mut out)
+    } else { return "" }
+    if line > 0 { out.push_str("#L$line") }
+    std.text.from_utf8_lossy(out)
+}
 
 priv fn source_path(file: str) -> str { "src/${file}.html" }
 

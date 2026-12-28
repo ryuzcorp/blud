@@ -35,7 +35,7 @@ export const coats: Record<string, string> = {
   ".menu-trigger": button({ variant: "outline", size: "icon" }),
   ".search-trigger": button({ variant: "outline" }),
   ".search-trigger kbd": kbd(),
-  ".repository": button({ variant: "ghost" }),
+  ".top > .elsewhere a": button({ variant: "ghost" }),
   ".themes": segmentedControl(),
   ".theme-option": segmentedControlItem({ size: "sm" }),
 
