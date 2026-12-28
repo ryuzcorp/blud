@@ -23,6 +23,8 @@ check "the archive has the licenses" "$(tar tzf "$work"/files/*.tar.gz | xargs)"
 rm "$work/bin/blud"
 sed -i.old 's/^./x/' "$work/files/SHA256SUMS"
 check "refuses a wrong checksum" "$(install "$version" | tail -1 | grep -c 'checksum of .* is wrong')" 1
+: >"$work/files/SHA256SUMS"
+check "refuses a missing checksum" "$(install "$version" | tail -1 | grep -c 'checksum of .* is wrong')" 1
 check "refuses a version that is a path" "$(install ../1 | grep -c 'is not a version')" 1
 check "and installs nothing then" "$(ls -A "$work/bin")" ""
 [[ $failed == 0 ]] || cat "$work/log"

@@ -48,7 +48,10 @@ main() {
         if [ -n "${BLUD_FILES:-}" ]; then cp "$BLUD_FILES/$file" "$tmp/" # for tests
         else get -o "$tmp/$file" "$releases/download/v$version/$file"; fi || die "cannot get $file of $version"
     done
-    (cd "$tmp" && grep "  $name\$" SHA256SUMS | $sum -c - >/dev/null 2>&1) || die "the checksum of $name is wrong"
+    # Not with `-c`: that of macOS takes a line that it cannot read for a good one.
+    want=$(awk -v name="$name" '$2 == name { print $1 }' "$tmp/SHA256SUMS")
+    got=$($sum "$tmp/$name" | cut -d ' ' -f 1)
+    [ -n "$want" ] && [ "$got" = "$want" ] || die "the checksum of $name is wrong"
     tar -xzf "$tmp/$name" -C "$tmp" blud
 
     dir=${BLUD_INSTALL_DIR:-}
