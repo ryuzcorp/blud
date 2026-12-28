@@ -8,7 +8,7 @@ blud reads a [Blood](https://blood-lang.org/) library or app and writes its docu
 
 ## Install
 
-With [mise](https://mise.jdx.dev), on Linux (x86-64, arm64) and macOS (arm64):
+With [mise](https://mise.jdx.dev), on Linux (x86-64 and arm64):
 
 ```sh
 mise use -g github:ryuzcorp/blud

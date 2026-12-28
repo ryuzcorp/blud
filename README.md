@@ -16,7 +16,7 @@ The site is in `path/to/project/site`: files with relative links that work on Gi
 - **Exact**: the names come from the Blood compiler, not from a guess at the syntax. A project that does not load gets no wrong documentation, but the compiler's message.
 - **Fast**: all of bxum, with 338 pages, takes 0.6 seconds, and 0.5 of these are the compiler. Blood's standard library and packages, with 15,706 pages, take 6. A page is complete without JavaScript.
 
-It needs Blood 0.0.25 in the `PATH`, and nothing else. There are binaries for Linux (x86-64, arm64) and macOS (arm64).
+It needs Blood 0.0.25 in the `PATH`, and nothing else. There are static binaries for Linux on x86-64 and arm64.
 
 ## Documentation
 
@@ -36,7 +36,7 @@ What moves on a page is made with [ilha](https://github.com/ilhajs/ilha), and ho
 
 ## Work on blud
 
-Besides Blood you need Bless and Nub, on Linux:
+Besides Blood you need Bless and Nub:
 
 ```sh
 ./scripts/check.sh   # frontend, blood check, lint and tests

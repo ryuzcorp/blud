@@ -2,7 +2,7 @@ name: blood
 description: Installs Blood and what it needs.
 inputs:
   llvm:
-    description: '"23" takes the LLVM that Blood writes for, which a release build on Linux needs. Ubuntu has 18.'
+    description: '"23" takes the LLVM that Blood writes for, which a release build needs. Ubuntu has 18.'
     default: ""
   packages:
     description: More packages of Ubuntu.
@@ -16,31 +16,28 @@ runs:
         PACKAGES: ${{ inputs.packages }}
         VERSION: 0.0.25
       run: |
-        case $(uname -s)-$(uname -m) in
-          Linux-x86_64) platform=linux-x86_64 sha256=0c5e90877eda2a174500dbe02f37b35b0c5e771a7e60919b3eb42cb517fd7e84 ;;
-          Linux-aarch64) platform=linux-arm64 sha256=68a0dd09f4386ee8a39c4120857e015fc94afa1830ca98341bb7a0fb294b2249 ;;
-          Darwin-arm64) platform=macos-arm64 sha256=d480f13c805a11a829297fd5dcc9cb0cef71fbcbbacae87725dd3edaabdbe566 ;;
+        case $(uname -m) in
+          x86_64) arch=x86_64 sha256=0c5e90877eda2a174500dbe02f37b35b0c5e771a7e60919b3eb42cb517fd7e84 ;;
+          aarch64) arch=arm64 sha256=68a0dd09f4386ee8a39c4120857e015fc94afa1830ca98341bb7a0fb294b2249 ;;
         esac
-        if [[ $platform == linux-* ]]; then
-          packages=(clang lld)
-          if [[ -n $LLVM ]]; then
-            curl -fsSL https://apt.llvm.org/llvm-snapshot.gpg.key | sudo tee /etc/apt/trusted.gpg.d/llvm.asc >/dev/null
-            echo "deb http://apt.llvm.org/noble/ llvm-toolchain-noble-$LLVM main" | sudo tee /etc/apt/sources.list.d/llvm.list
-            packages=("clang-$LLVM" "lld-$LLVM")
-            echo "/usr/lib/llvm-$LLVM/bin" >>"$GITHUB_PATH"
-          fi
-          sudo apt-get update -qq
-          # shellcheck disable=SC2086 # several names
-          sudo apt-get install -y -qq "${packages[@]}" $PACKAGES
-          if [[ -n $LLVM ]]; then
-            # For musl on arm64 clang does not find what it takes from GCC, and Blood starts it without our environment.
-            echo "--gcc-install-dir=$(dirname "$(gcc -print-libgcc-file-name)")" |
-              sudo tee "/usr/lib/llvm-$LLVM/bin/$(uname -m)-unknown-linux-musl.cfg" >/dev/null
-          fi
+        packages=(clang lld)
+        if [[ -n $LLVM ]]; then
+          curl -fsSL https://apt.llvm.org/llvm-snapshot.gpg.key | sudo tee /etc/apt/trusted.gpg.d/llvm.asc >/dev/null
+          echo "deb http://apt.llvm.org/noble/ llvm-toolchain-noble-$LLVM main" | sudo tee /etc/apt/sources.list.d/llvm.list
+          packages=("clang-$LLVM" "lld-$LLVM")
+          echo "/usr/lib/llvm-$LLVM/bin" >>"$GITHUB_PATH"
         fi
-        archive=blood-$VERSION-$platform.tar.gz
+        sudo apt-get update -qq
+        # shellcheck disable=SC2086 # several names
+        sudo apt-get install -y -qq "${packages[@]}" $PACKAGES
+        if [[ -n $LLVM ]]; then
+          # For musl on arm64 clang does not find what it takes from GCC, and Blood starts it without our environment.
+          echo "--gcc-install-dir=$(dirname "$(gcc -print-libgcc-file-name)")" |
+            sudo tee "/usr/lib/llvm-$LLVM/bin/$(uname -m)-unknown-linux-musl.cfg" >/dev/null
+        fi
+        archive=blood-$VERSION-linux-$arch.tar.gz
         curl -fsSL -o "$RUNNER_TEMP/$archive" "https://github.com/anomalyco/blood/releases/download/v$VERSION/$archive"
-        echo "$sha256  $RUNNER_TEMP/$archive" | shasum -a 256 -c -
+        echo "$sha256  $RUNNER_TEMP/$archive" | sha256sum -c -
         mkdir "$RUNNER_TEMP/blood"
         tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP/blood"
         echo "$RUNNER_TEMP/blood" >>"$GITHUB_PATH"

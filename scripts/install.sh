@@ -26,11 +26,9 @@ main() {
     case $(uname -s)-$(uname -m) in
         Linux-x86_64) platform=linux-amd64 ;;
         Linux-aarch64 | Linux-arm64) platform=linux-arm64 ;;
-        Darwin-arm64) platform=macos-arm64 ;;
         *) die "there is no blud for $(uname -s) on $(uname -m)" ;;
     esac
-    for tool in curl tar; do command -v "$tool" >/dev/null || die "$tool is needed"; done
-    if command -v sha256sum >/dev/null; then sum=sha256sum; elif command -v shasum >/dev/null; then sum="shasum -a 256"; else die "sha256sum is needed"; fi
+    for tool in curl tar sha256sum; do command -v "$tool" >/dev/null || die "$tool is needed"; done
 
     if [ -n "${BLUD_VERSION:-}" ]; then tag=$BLUD_VERSION
     else tag=$(newest); fi
@@ -48,9 +46,9 @@ main() {
         if [ -n "${BLUD_FILES:-}" ]; then cp "$BLUD_FILES/$file" "$tmp/" # for tests
         else get -o "$tmp/$file" "$releases/download/v$version/$file"; fi || die "cannot get $file of $version"
     done
-    # Not with `-c`: that of macOS takes a line that it cannot read for a good one.
+    # Not with `-c`: some take a line that they cannot read for a good one.
     want=$(awk -v name="$name" '$2 == name { print $1 }' "$tmp/SHA256SUMS")
-    got=$($sum "$tmp/$name" | cut -d ' ' -f 1)
+    got=$(sha256sum "$tmp/$name" | cut -d ' ' -f 1)
     [ -n "$want" ] && [ "$got" = "$want" ] || die "the checksum of $name is wrong"
     tar -xzf "$tmp/$name" -C "$tmp" blud
 
