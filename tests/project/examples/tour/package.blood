@@ -1,0 +1,6 @@
+Package {
+    name: "tour"
+    src: "src"
+    entry: "tour.main"
+    deps: [Dep { name: "shapes", caps: [] }]
+}

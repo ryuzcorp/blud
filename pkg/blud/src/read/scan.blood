@@ -1,0 +1,109 @@
+/// Finds the way through source text without a syntax tree: over strings, comments and brackets.
+namespace blud
+
+/// After the string, character or comment that starts there, or else after the byte. Text that ends too early ends the scan.
+priv fn skip(text: [u8], at: u64) -> u64 {
+    if at >= text.len { return text.len }
+    let rest = text[at..]
+    match text[at] {
+        '"' => skip_string(text, at),
+        '\'' => {
+            let close = std.bytes.find_byte(text, std.num.min(at + if rest.starts_with(b"'\\") { 3 } else { 2 }, text.len), text.len, '\'')
+            std.num.min(close + 1, text.len)
+        },
+        '/' => if rest.starts_with(b"//") { std.bytes.find_byte(text, at, text.len, '\n') } else { at + 1 },
+        'r' => {
+            // `r#"..."#` is a string, and `r#type` is a name.
+            let quote = at + 1
+            while quote < text.len && text[quote] == '#' { quote += 1 }
+            if quote == text.len || text[quote] != '"' || (at > 0 && is_name_byte(text[at - 1])) { return at + 1 }
+            let end = "\"${"#".repeat(quote - at - 1)}"
+            std.num.min(std.bytes.find(text, quote + 1, text.len, end) + end.len(), text.len)
+        },
+        _ => at + 1,
+    }
+}
+
+priv fn skip_string(text: [u8], start: u64) -> u64 {
+    let is_long = text[start..].starts_with(b"\"\"\"")
+    let at = start + if is_long { 3 } else { 1 }
+    while at < text.len {
+        let next: u8 = if at + 1 < text.len { text[at + 1] } else { 0 }
+        // `$$` is a dollar.
+        if text[at] == '\\' || (text[at] == '$' && next == '$') { at += 2 } else if text[at] == '$' && next == '{' {
+            at = close_of(text, at + 1)
+        } else if !is_long && text[at] == '"' { return at + 1 } else if is_long && text[at..].starts_with(b"\"\"\"") { return at + 3 } else {
+            at += 1
+        }
+    }
+    text.len
+}
+
+/// After the bracket that closes the one there.
+priv fn close_of(text: [u8], start: u64) -> u64 {
+    let depth: u64 = 0
+    let at = start
+    while at < text.len {
+        match text[at] {
+            '(' | '[' | '{' => depth += 1,
+            ')' | ']' | '}' => {
+                depth -= 1
+                if depth == 0 { return at + 1 }
+            },
+            _ => (),
+        }
+        at = skip(text, at)
+    }
+    text.len
+}
+
+priv fn skip_spaces(text: [u8], from: u64) -> u64 {
+    let at = from
+    while at < text.len && (text[at] == ' ' || text[at] == '\n' || text[at] == '\t' || text[at] == '\r') { at += 1 }
+    at
+}
+
+/// After the name that starts there, which may have dots and `r#`.
+priv fn skip_name(text: [u8], from: u64) -> u64 {
+    let at = from
+    while at < text.len && (is_name_byte(text[at]) || text[at] == '.' || (text[at] == '#' && at > 0 && text[at - 1] == 'r')) { at += 1 }
+    at
+}
+
+/// What stands above a declaration or a member.
+pub struct Above {
+    doc: str
+    attributes: Vec<str>
+    /// Where the declaration itself starts.
+    end: u64
+}
+
+/// Docs and attributes in any order. Other comments are left out.
+priv fn read_above(text: str, from: u64) -> Above {
+    let bytes: [u8] = text
+    let doc: Vec<u8> = []
+    let attributes: Vec<str> = []
+    let at = skip_spaces(bytes, from)
+    while at < bytes.len {
+        let start = at
+        if bytes[at..].starts_with(b"//") {
+            at = skip(bytes, at)
+            if bytes[start..].starts_with(b"///") {
+                doc.push_str(comment_text(text[start..at].clone()))
+                doc.push('\n')
+            }
+        } else if bytes[at] == '@' && !bytes[at..].starts_with(b"@derive impl ") {
+            at = skip_name(bytes, at + 1)
+            if at < bytes.len && bytes[at] == '(' { at = close_of(bytes, at) }
+            attributes.push(text[start..at].clone())
+        } else { break }
+        at = skip_spaces(bytes, at)
+    }
+    Above { doc: std.text.from_utf8_lossy(doc).trim_end(), attributes, end: at }
+}
+
+/// The text of a line after `///` or `//` and one space. More spaces are a part of it: they make code.
+priv fn comment_text(line: str) -> str {
+    let text = (line.strip_prefix("///") ?? line.strip_prefix("//") ?? line.clone()).trim_end()
+    text.strip_prefix(" ") ?? text
+}

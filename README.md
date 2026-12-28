@@ -1,0 +1,48 @@
+# blud
+
+Documentation for [Blood](https://blood-lang.org/) libraries and apps, as a static site that is fast to make and fast to read. What rustdoc is to Rust and TypeDoc to TypeScript.
+
+```sh
+mise use -g github:ryuzcorp/blud
+blud build path/to/project
+```
+
+The site is in `path/to/project/site`: files with relative links that work on GitHub Pages, on any other host, and from the disk. See one: [bxum's](https://ryuzcorp.com/bxum/), or [blud's own](https://ryuzcorp.com/blud/).
+
+- **A page for everything**: types with their methods and implementations, traits with who implements them, services with their layers, functions with what they need and how they fail. Types in declarations and names in comments are links.
+- **More than the reference**: your README, the guides in `docs/`, the projects in `examples/` and the highlighted source.
+- **A search over all of it** with Ctrl K, that also works from the disk.
+- **For agents too**: each page is there as Markdown, and `llms.txt` lists them.
+- **Exact**: the names come from the Blood compiler, not from a guess at the syntax. A project that does not load gets no wrong documentation, but the compiler's message.
+- **Fast**: all of bxum, with 338 pages, takes 0.6 seconds, and 0.5 of these are the compiler. Blood's standard library and packages, with 15,706 pages, take 6. A page is complete without JavaScript.
+
+It needs Blood 0.0.25 in the `PATH`, and nothing else. There are binaries for Linux (x86-64, arm64) and macOS (arm64).
+
+## Documentation
+
+- [Get started](docs/start.md)
+- [Write documentation](docs/writing.md)
+- [Publish](docs/publish.md), on GitHub Pages or anywhere else
+- [The command](docs/command.md)
+
+What may come next is in [ROADMAP.md](ROADMAP.md).
+
+## How it works
+
+blud is written in Blood. It asks `blood show --json` for all definitions of a project at once, takes each apart, and writes the pages on all cores (`pkg/blud/src`: `read/`, `render/`, `site/`).
+
+What moves on a page is made with [ilha](https://github.com/ilhajs/ilha), and how it looks is from [coatx](https://ryuzcorp.com/coatx/) (`js/`). Both are bundled when blud itself is built, with [Nub](https://github.com/nubjs/nub) on [Bless](https://github.com/ryuzcorp/bless), and are a part of the binary.
+
+## Work on blud
+
+Besides Blood you need Bless and Nub, on Linux:
+
+```sh
+./scripts/check.sh   # frontend, blood check, lint and tests
+./scripts/build.sh   # bin/blud
+./tests/run.sh       # makes the site of tests/project and looks at it
+```
+
+## License
+
+MIT, see [LICENSE](LICENSE). The licenses of what is bundled are in the release archives.

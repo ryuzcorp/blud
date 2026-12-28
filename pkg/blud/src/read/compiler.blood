@@ -1,0 +1,145 @@
+/// Asks the compiler what is in the project. It answers with the text of each definition, just as it is in its file.
+namespace blud
+
+/// One definition of `blood show --json`.
+@derive(std.Json)
+pub struct Found {
+    name: str = ""
+    /// Relative to the root of the project.
+    file: str = ""
+    text: str = ""
+}
+
+/// All forms that the answer has: a list, a single definition, what is wrong with the project, or what is wrong with the question.
+@derive(std.Json)
+pub struct Answer {
+    items: Vec<Found> = []
+    name: str = ""
+    file: str = ""
+    text: str = ""
+    diagnostics: Vec<str> = []
+    error: str = ""
+    message: str = ""
+}
+
+/// The items to show, by name. `blood` is the program to run.
+priv fn read_items(project: Project, blood: str) -> Vec<Item> needs { std.sys.Process, std.tasks.Tasks } fails { Refusal } {
+    let found = ask(project, blood)?
+    let sources: Map<str, u64> = Map.with_capacity(project.sources.len())
+    for at in 0..project.sources.len() { sources.insert(project.sources[at].path.clone(), at) }
+    let lines = std.tasks.par_map<Source, Vec<u64>>(project.sources, { source => line_starts(source.text) })
+    let read = std.tasks.par_map_dynamic<Found, Option<Item>>(found, 32, { one => read_found(project, sources, lines, one) })
+    let items: Vec<Item> = []
+    for one in move read { if one is .Some(item) { items.push(item) } }
+    items.sort_by({ a, b => std.text.cmp(a.name, b.name) })
+    relate(project, move items)
+}
+
+priv fn ask(project: Project, blood: str) -> Vec<Found> needs { std.sys.Process } fails { Refusal } {
+    let patterns = patterns_of(project.sources)
+    if patterns.is_empty() { return [] }
+    let command = std.sys.command(blood)
+    command.cwd = project.root.clone()
+    command.args = ["show", "--json"]
+    for pattern in patterns { command.args.push(pattern.clone()) }
+    let output = try { std.sys.Process.run_status(command)? } catch {
+        std.sys.IoError { kind, .. } => fail Refusal { message: "cannot run the Blood compiler, $blood: $kind. Name it with --blood." },
+    }
+    let answer = try { std.json.decode<Answer>(output.stdout)? } catch {
+        std.json.Bad { .. } => fail Refusal { message: "$blood did not answer as expected. blud needs Blood 0.0.25.\n${output.stderr.trim()}${output.stdout.trim()}".trim() },
+    }
+    if !answer.diagnostics.is_empty() {
+        let text = std.text.join(answer.diagnostics, "\n")
+        let hint = if text.contains("not cached") { "\nRun `blood pkg fetch` in the project first." } else { "" }
+        fail Refusal { message: "the project does not load, so there is nothing to read.\n${text}${hint}" }
+    }
+    if !answer.items.is_empty() { return move answer.items }
+    if !answer.text.is_empty() { return [Found { name: answer.name, file: answer.file, text: answer.text }] }
+    // An app may have files without any definition.
+    if answer.error.is_empty() || answer.error == "not_found" { return [] }
+    let hint = if answer.message.contains("not cached") || output.stderr.contains("not cached") { "\nRun `blood pkg fetch` in the project first." } else { "" }
+    fail Refusal { message: "${answer.message}${hint}" }
+}
+
+/// `bxum.*` for `bxum` and all namespaces in it. Without a namespace there is no such pattern, so then it is everything.
+priv fn patterns_of(sources: [Source]) -> Vec<str> {
+    let spaces: Set<str> = Set.new()
+    for source in sources {
+        let names = spaces_of(source.text)
+        if names.is_empty() { return ["*"] }
+        for name in names { let _ = spaces.insert(name.clone()) }
+    }
+    let patterns: Vec<str> = []
+    for space in spaces.items_view() {
+        let above = parent_space(space)
+        while !above.is_empty() && !spaces.contains(above) { above = parent_space(above) }
+        if above.is_empty() { patterns.push("${space}.*") }
+    }
+    patterns
+}
+
+priv fn line_starts(text: str) -> Vec<u64> {
+    let bytes: [u8] = text
+    let starts: Vec<u64> = [0]
+    let at: u64 = 0
+    while at < bytes.len {
+        at = std.bytes.find_byte(bytes, at, bytes.len, '\n') + 1
+        starts.push(at)
+    }
+    starts
+}
+
+/// The number of the line with this byte.
+priv fn line_at(starts: [u64], at: u64) -> u64 {
+    let low: u64 = 0
+    let high = starts.len
+    while low < high {
+        let middle = (low + high) / 2
+        if starts[middle] <= at { low = middle + 1 } else { high = middle }
+    }
+    low
+}
+
+/// `.None` for what is not of the project, or is not shown.
+priv fn read_found(project: Project, sources: Map<str, u64>, lines: [Vec<u64>], found: Found) -> Option<Item> {
+    let text = found.text[if found.text.starts_with("namespace ") { (found.text.find("\n") ?? 0) + 1 } else { 0 }..].trim()
+    // The answer names no file if there is only one definition.
+    let at = sources.lookup(found.file) ?? project.sources.find_index({ source => found.file.is_empty() && source.text.contains(text) }) ?? return .None
+    let source = project.sources[at]
+    let item = read_declaration(found.name, found.text, project.packages[source.package].shows_private) ?? return .None
+    // A file of `git.diff` may declare `git.Tree` by its whole name.
+    while !item.space.is_empty() && !item.name.starts_with("${item.space}.") { item.space = parent_space(item.space) }
+    item.package = source.package
+    item.file = source.path.clone()
+    if (try source.text.find(text)) is .Ok(start) { item.line = line_at(lines[at], start) }
+    .Some(item)
+}
+
+/// What an item is by the others: whose function, on which line if it was derived, and private if its type is.
+priv fn relate(project: Project, move items: Vec<Item>) -> Vec<Item> {
+    let places: Map<str, u64> = Map.with_capacity(items.len())
+    for at in 0..items.len() { places.insert(items[at].name.clone(), at) }
+    for at in 0..items.len() {
+        if items[at].kind is .Impl {
+            let target = find_item(places, type_name(items[at].target), items[at].space)
+            let of = find_item(places, type_name(items[at].trait_name), items[at].space)
+            if target is .Some(owner) && items[at].line == 0 { items[at].line = items[owner].line }
+            items[at].is_private = (target is .Some(owner) && items[owner].is_private) || (of is .Some(owner) && items[owner].is_private)
+            continue
+        }
+        // Types that are named after another one have their own pages.
+        if !(items[at].kind is .Fn | .Const) { continue }
+        let name = parent_space(items[at].name)
+        while name.len() > items[at].space.len() {
+            if places.lookup(name) is .Some(owner) && !(items[owner].kind is .Fn | .Const) {
+                items[at].owner = name
+                if items[owner].is_private { items[at].is_private = true }
+                break
+            }
+            name = parent_space(name)
+        }
+    }
+    let shown: Vec<Item> = []
+    for item in move items { if !item.is_private || project.packages[item.package].shows_private { shown.push(move item) } }
+    shown
+}

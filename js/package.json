@@ -1,0 +1,28 @@
+{
+  "name": "blud-frontend",
+  "private": true,
+  "type": "module",
+  "version": "0.0.0",
+  "description": "Islands and styles of the blud documentation sites, bundled into blud.js and blud.css",
+  "scripts": {
+    "build": "nub build.ts",
+    "check": "nub exec tsc --noEmit"
+  },
+  "dependencies": {
+    "@ilha/ui-sdk": "0.1.0-beta.3",
+    "@stylexjs/stylex": "0.19.2",
+    "@ui-sdk/core": "0.1.0-beta.25",
+    "coatx": "0.1.0-beta.3",
+    "effect": "4.2.2",
+    "esbuild": "0.28.2",
+    "ilha": "0.17.4",
+    "typescript": "5.9.2"
+  },
+  "devEngines": {
+    "packageManager": {
+      "name": "nub",
+      "version": "^0.11.9",
+      "onFail": "ignore"
+    }
+  }
+}

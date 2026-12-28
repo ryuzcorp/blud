@@ -1,0 +1,9 @@
+/bin/
+/dist/
+/site/
+.blood/
+node_modules/
+pkg/blud/src/theme.blood
+js/THIRD-PARTY.txt
+/tests/project/site/
+/js/dist/

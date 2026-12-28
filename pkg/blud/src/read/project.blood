@@ -1,0 +1,223 @@
+/// Finds the packages of a project and reads their files.
+namespace blud
+
+/// Folders that never have sources: what is made, and what is hidden.
+priv const NOT_READ: [str; 6] = ["node_modules", "bin", "dist", "site", "target", "vendor"]
+/// Packages in these are no part of the reference.
+priv const NOT_REFERENCE: [str; 6] = ["examples", "example", "tests", "test", "bench", "benches"]
+
+/// Everything but the items.
+priv fn read_project(path: str, visibility: Visibility, title: str) -> Project needs { std.sys.Fs, std.sys.Process } fails { Refusal } {
+    try { read_files(path, visibility, title)? } catch {
+        std.sys.IoError { path: broken, kind } => fail Refusal { message: "cannot read $broken: $kind" },
+        _ => ?,
+    }
+}
+
+priv fn read_files(path: str, visibility: Visibility, title: str) -> Project needs { std.sys.Fs, std.sys.Process } fails { Refusal, std.sys.IoError } {
+    let root = find_root(path)?
+    let project = Project { root: root.clone(), title: "" }
+    for dir in package_folders(root)? {
+        let manifest = read_text(std.path.join(std.path.join(root, dir), "package.blood"))?
+        let name = manifest_text(manifest, "Package", "name")
+        let index = project.packages.len()
+        let package = Package {
+            name: if name.is_empty() { std.path.file_name(if dir.is_empty() { root } else { dir }) ?? "project" } else { name },
+            dir: dir.clone(),
+            doc: read_above(manifest, 0).doc,
+            version: manifest_text(manifest, "Package", "version"),
+            readme: if dir.is_empty() { "" } else { read_if_there(std.path.join(std.path.join(root, dir), "README.md"))? },
+        }
+        for file in source_files(root, dir)? {
+            let text = read_text(std.path.join(root, file))?
+            if has_main(text) { package.is_app = true }
+            read_file_docs(text, file, mut project.file_docs)
+            project.sources.push(Source { path: file.clone(), text, package: index })
+        }
+        package.shows_private = match visibility {
+            .Auto => package.is_app,
+            .All => true,
+            .Public => false,
+        }
+        project.packages.push(package)
+    }
+    if project.sources.is_empty() { fail Refusal { message: "$root has no Blood sources outside of its examples and tests" } }
+    name_project(mut project, title)
+    project.readme = read_if_there(std.path.join(root, "README.md"))?
+    project.guides = read_guides(root)?
+    project.examples = read_examples(root)?
+    project.repository = read_repository(root)
+    project
+}
+
+/// The nearest folder with a workspace, or else with a package.
+priv fn find_root(path: str) -> str needs { std.sys.Fs } fails { Refusal, std.sys.IoError } {
+    let start = try { std.sys.Fs.resolve(path)? } catch { std.sys.IoError { .. } => fail Refusal { message: "there is no $path" } }
+    for name in ["workspace.blood", "package.blood"] {
+        let folder = start.clone()
+        while true {
+            if std.sys.Fs.exists(std.path.join(folder, name))? { return folder }
+            folder = std.path.parent(folder) ?? break
+            if folder == "/" || folder.is_empty() { break }
+        }
+    }
+    fail Refusal { message: "there is no workspace.blood or package.blood in $start or above it" }
+}
+
+/// The folders of the packages of the reference, by name. That of a project without a workspace is "".
+priv fn package_folders(root: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let file = std.path.join(root, "workspace.blood")
+    if !std.sys.Fs.exists(file)? { return [""] }
+    let found: Set<str> = Set.new()
+    for pattern in strings_in(manifest_field(read_text(file)?, "Workspace", "members")) {
+        let folder = pattern.strip_suffix("/**") ?? pattern.strip_suffix("/*") ?? pattern.clone()
+        add_packages(root, folder.strip_prefix("./") ?? folder, pattern.ends_with("/*"), pattern.ends_with("/**"), mut found)?
+    }
+    let folders = [folder.clone() for folder in found.items_view() if !folder.split("/").any({ part => NOT_REFERENCE.any({ name => name == part }) })]
+    folders.sort()
+    folders
+}
+
+priv fn add_packages(root: str, folder: str, is_inner: bool, is_deep: bool, mut found: Set<str>) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let path = std.path.join(root, folder)
+    if !is_inner && std.sys.Fs.exists(std.path.join(path, "package.blood"))? { let _ = found.insert(if folder == "." { "" } else { folder.clone() }) }
+    if (!is_inner && !is_deep) || !std.sys.Fs.exists(path)? { return }
+    for entry in std.sys.Fs.list(path)? {
+        if entry.kind is .Dir && is_read(entry.name) { add_packages(root, std.path.join(folder, entry.name), false, is_deep, mut found)? }
+    }
+}
+
+priv fn is_read(name: str) -> bool { !name.starts_with(".") && !NOT_READ.any({ other => other == name }) }
+
+/// The `.blood` files of a package, by name, without its tests and without packages in it.
+priv fn source_files(root: str, dir: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let files: Vec<str> = []
+    add_files(root, dir, ".blood", mut files)?
+    let sources = [file.clone() for file in files if is_source(file[if dir.is_empty() { 0 } else { dir.len() + 1 }..].clone())]
+    sources.sort()
+    sources
+}
+
+priv fn is_source(path: str) -> bool {
+    let parts = path.split("/")
+    let name = parts.pop() ?? ""
+    name != "package.blood" && name != "workspace.blood" && name != "tests.blood" && !name.ends_with("_tests.blood") && !name.ends_with("_spec.blood") &&
+        !parts.any({ part => NOT_REFERENCE.any({ other => other == part }) })
+}
+
+/// Files whose names end that way, in `dir` and below. It does not go into other packages.
+priv fn add_files(root: str, dir: str, end: str, mut files: Vec<str>) needs { std.sys.Fs } fails { std.sys.IoError } {
+    for entry in std.sys.Fs.list(std.path.join(root, dir))? {
+        let path = std.path.join(dir, entry.name)
+        if entry.kind is .Dir {
+            if is_read(entry.name) && !std.sys.Fs.exists(std.path.join(std.path.join(root, path), "package.blood"))? { add_files(root, path, end, mut files)? }
+        } else if entry.name.ends_with(end) { files.push(path) }
+    }
+}
+
+/// Of a file that is no UTF-8 the rest is still of use.
+priv fn read_text(path: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } { std.text.from_utf8_lossy(std.sys.Fs.read(path)?) }
+
+priv fn read_if_there(path: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } { if std.sys.Fs.exists(path)? { read_text(path)? } else { "" } }
+
+/// The value of a field in `Package { .. }` or `Workspace { .. }` as written, or "".
+priv fn manifest_field(text: str, kind: str, field: str) -> str {
+    let bytes: [u8] = text
+    let at = read_above(text, 0).end
+    if !text[at..].starts_with(kind) { return "" }
+    at = std.bytes.find_byte(bytes, at, bytes.len, '{') + 1
+    while at < bytes.len {
+        at = read_above(text, at).end
+        let name_end = skip_name(bytes, at)
+        let start = skip_spaces(bytes, name_end)
+        if start >= bytes.len || bytes[start] != ':' {
+            at = std.num.max(at + 1, name_end)
+            continue
+        }
+        let end = field_end(bytes, start)
+        if text[at..name_end] == field { return text[start + 1..end].trim() }
+        at = end
+    }
+    ""
+}
+
+priv fn manifest_text(text: str, kind: str, field: str) -> str {
+    let found = strings_in(manifest_field(text, kind, field))
+    found.pop() ?? ""
+}
+
+priv fn strings_in(text: str) -> Vec<str> {
+    let bytes: [u8] = text
+    let found: Vec<str> = []
+    let at: u64 = 0
+    while at < bytes.len {
+        let end = skip(bytes, at)
+        if bytes[at] == '"' && end > at + 1 { found.push(text[at + 1..end - 1].clone()) }
+        at = end
+    }
+    found
+}
+
+priv fn has_main(text: str) -> bool {
+    for line in text.lines_views() { if line.starts_with("pub fn main(") || line.starts_with("fn main(") { return true } }
+    false
+}
+
+/// The namespaces that a file declares.
+priv fn spaces_of(text: str) -> Vec<str> { [space_in(line) for line in text.lines_views() if line.starts_with("namespace ")] }
+
+priv fn space_in(line: str) -> str {
+    let rest = line["namespace ".len()..].trim()
+    plain_name(rest[..skip_name(rest, 0)].clone())
+}
+
+/// The comment above each `namespace` line, where a file says what it is about.
+priv fn read_file_docs(text: str, file: str, mut docs: Vec<FileDoc>) {
+    let above: Vec<u8> = []
+    for line in text.lines_views() {
+        if line.starts_with("//") {
+            above.push_str(comment_text(line))
+            above.push('\n')
+        } else if line.starts_with("namespace ") {
+            let doc = std.text.from_utf8_lossy(above).trim_end()
+            if !doc.is_empty() { docs.push(FileDoc { space: space_in(line), file: file.clone(), doc }) }
+            above.clear()
+        } else if !line.trim().is_empty() { above.clear() }
+    }
+}
+
+/// A project is called like its only package, or like the one whose name all others start with, or else like its folder.
+priv fn name_project(mut project: Project, title: str) {
+    let main = project.packages.find_index({ package => project.packages.all({ other => other.name == package.name || other.name.starts_with("${package.name}.") }) })
+    let version = project.packages[main ?? 0].version.clone()
+    // Without a main package it only has a version that is that of all.
+    if main is .Some(_) || project.packages.all({ package => package.version == version }) { project.version = version }
+    project.title = if !title.is_empty() { title.clone() } else if main is .Some(at) { project.packages[at].name.clone() } else { std.path.file_name(project.root) ?? "project" }
+}
+
+/// Where `origin` is on the web. Without Git, or on a host whose addresses blud does not know, there are no links to it.
+priv fn read_repository(root: str) -> Repository needs { std.sys.Process } {
+    let commit = git(root, ["rev-parse", "HEAD"])
+    let url = web_address(git(root, ["remote", "get-url", "origin"]))
+    if commit.is_empty() || url.is_empty() { Repository {} } else { Repository { url, commit } }
+}
+
+priv fn git(root: str, move args: Vec<str>) -> str needs { std.sys.Process } {
+    let command = std.sys.command("git")
+    command.cwd = root.clone()
+    command.args = args
+    let output: Option<std.sys.Output> = try std.sys.Process.run(command)
+    if output is .Some(found) { found.stdout.trim() } else { "" }
+}
+
+/// `https://github.com/ryuzcorp/blud` of `git@github.com:ryuzcorp/blud.git` and of all other ways to write it.
+priv fn web_address(remote: str) -> str {
+    let rest = remote.strip_suffix(".git") ?? remote.clone()
+    for scheme in ["https://", "http://", "ssh://", "git://"] { rest = rest.strip_prefix(scheme) ?? rest }
+    // A name or token in front of the host is nobody else's business.
+    rest = rest[if (try rest.find("@")) is .Ok(at) { at + 1 } else { 0 }..].clone()
+    for host in ["github.com", "gitlab.com", "codeberg.org"] {
+        if rest.starts_with(host) && rest.len() > host.len() + 1 { return "https://${host}/${rest[host.len() + 1..]}" }
+    }
+    ""
+}

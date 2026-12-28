@@ -1,0 +1,105 @@
+/// HTML in Markdown. READMEs use a little of it for their looks. What is not known to be harmless is shown as text, and so is `Vec<str>`,
+/// which Markdown takes for a tag as well.
+namespace blud
+
+priv const HARMLESS: str = " a b blockquote br code dd del details div dl dt em h1 h2 h3 h4 h5 h6 hr i img kbd p s strong sub summary sup "
+/// Of no use without what they need, so these go without a trace.
+priv const DROPPED: str = " center font picture source "
+priv const EMPTY: str = " br hr img "
+
+/// `text` may have several tags, and text between them.
+priv fn write_html(site: Site, place: TextPlace, text: [u8], mut writer: Writer, mut out: Vec<u8>) {
+    let at: u64 = 0
+    while at < text.len {
+        let start = std.bytes.find_byte(text, at, text.len, '<')
+        // It has its own `&amp;`.
+        for byte in text[at..start] { if byte == '>' { out.push_str("&gt;") } else { out.push(byte) } }
+        if start == text.len { break }
+        if text[start..].starts_with(b"<!--") {
+            at = std.num.min(std.bytes.find(text, start, text.len, b"-->") + 3, text.len)
+            continue
+        }
+        let end = tag_end(text, start)
+        if end == start {
+            out.push_str("&lt;")
+            at = start + 1
+            continue
+        }
+        write_tag(site, place, std.text.from_utf8_lossy(text[start..end]), mut writer, mut out)
+        at = end
+    }
+}
+
+/// After the `>` of the tag that starts there, or `start` if none does.
+priv fn tag_end(text: [u8], start: u64) -> u64 {
+    let quote: u8 = 0
+    for at in start + 1..text.len {
+        let byte = text[at]
+        if quote != 0 { if byte == quote { quote = 0 } } else if byte == '"' || byte == '\'' { quote = byte } else if byte == '>' { return at + 1 }
+    }
+    start
+}
+
+/// `tag` is from `<` to `>`.
+priv fn write_tag(site: Site, place: TextPlace, tag: str, mut writer: Writer, mut out: Vec<u8>) {
+    let is_end = tag.starts_with("</")
+    let inside = tag[if is_end { 2 } else { 1 }..tag.len() - 1].clone()
+    let name_end = inside.find_byte_from(0, { c => !is_name_byte(c) }) ?? inside.len()
+    // The case counts: `<Router>` is a type.
+    let name = inside[..name_end].clone()
+    if DROPPED.contains(" $name ") { return }
+    if name.is_empty() || !HARMLESS.contains(" $name ") {
+        escape_html(tag, mut out)
+        return
+    }
+    if is_end {
+        let at = writer.open.len()
+        while at > 0 && writer.open[at - 1].is_html {
+            at -= 1
+            if writer.open[at].tag == name {
+                close_to(mut writer, at, mut out)
+                return
+            }
+        }
+        return
+    }
+    let is_empty = EMPTY.contains(" $name ")
+    out.push_str("<$name")
+    write_attributes(site, place, inside[name_end..], mut out)
+    out.push('>')
+    if !is_empty { writer.open.push(Open { tag: name, is_html: true }) }
+}
+
+priv fn write_attributes(site: Site, place: TextPlace, text: str, mut out: Vec<u8>) {
+    let bytes: [u8] = text
+    let at: u64 = 0
+    while at < bytes.len {
+        if !is_name_byte(bytes[at]) {
+            at += 1
+            continue
+        }
+        let start = at
+        while at < bytes.len && (is_name_byte(bytes[at]) || bytes[at] == '-' || bytes[at] == ':') { at += 1 }
+        let name = text[start..at].lower()
+        let value = ""
+        if at < bytes.len && bytes[at] == '=' {
+            at += 1
+            let is_quoted = at < bytes.len && (bytes[at] == '"' || bytes[at] == '\'')
+            let quote: u8 = if is_quoted { bytes[at] } else { ' ' }
+            if is_quoted { at += 1 }
+            let end = std.bytes.find_byte(bytes, at, bytes.len, quote)
+            value = text[at..end].clone().replace("&amp;", "&")
+            at = std.num.min(end + 1, bytes.len)
+        }
+        match name {
+            "href" | "src" => value = link_href(site, place, value, name == "src"),
+            "open" => value = "open",
+            "alt" | "title" | "width" | "height" | "align" => (),
+            _ => continue,
+        }
+        if value.is_empty() && name != "alt" { continue }
+        out.push_str(" $name=\"")
+        escape_html(value, mut out)
+        out.push('"')
+    }
+}

@@ -1,0 +1,73 @@
+/// `blud build PROJECT`: the command.
+namespace blud
+
+priv const VERSION: str = "0.1.0"
+
+/// Documentation of Blood libraries and apps, as a static site.
+@derive(cli.Command)
+@cli.Command(name: "blud")
+priv enum Command {
+    /// Write the site of a project.
+    Build(Build),
+}
+
+@derive(cli.Command)
+priv struct Build {
+    @cli.Command(positional: true, value_name: "PROJECT", default: ".", help: "a folder with a workspace.blood or package.blood")
+    path: str
+    @cli.Command(short: "o", value_name: "DIR", help: "where to write the site (default: PROJECT/site)")
+    out: Option<str>
+    @cli.Command(value_name: "TEXT", help: "name of the site (default: the package or workspace)")
+    title: Option<str>
+    @cli.Command(value_name: "URL", help: "where the site will be: adds a sitemap, a 404 page and canonical links")
+    url: Option<str>
+    @cli.Command(help: "show private items too, as is done for apps", conflicts: "public")
+    private: bool
+    @cli.Command(help: "show public items only, also for apps")
+    public: bool
+    @cli.Command(value_name: "PROGRAM", env: "BLOOD", default: "blood", help: "the Blood compiler to ask")
+    blood: str
+}
+
+priv fn build(options: Build) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.tasks.Tasks } fails { Refusal, std.sys.IoError } {
+    let start = std.sys.Clock.now()
+    let visibility: Visibility = if options.private { .All } else if options.public { .Public } else { .Auto }
+    let url = match options.url {
+        .Some(url) => if url.is_empty() || url.ends_with("/") { url.clone() } else { "$url/" },
+        .None => "",
+    }
+    if !url.is_empty() && !url.starts_with("https://") && !url.starts_with("http://") {
+        fail Refusal { message: "--url has to start with https:// or http://, and is $url" }
+    }
+    let project = read_project(options.path, visibility, options.title ?? "")?
+    let out = options.out ?? std.path.join(project.root, "site")
+    // Before the slow part, and before anything is removed.
+    let items = read_items(project, options.blood)?
+    let read = std.sys.Clock.now()
+    project.items = items
+    clear_output(out)?
+    let site = new_site(move project, url)
+    let built = write_site(site, out, url)?
+    let end = std.sys.Clock.now()
+    "$out: ${built.pages} pages, ${built.items} items in ${(end - start) / 1_000_000} ms (${(read - start) / 1_000_000} ms of it reading)"
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        try {
+            let .Build(options) = cli.parse_versioned<Command>("blud", VERSION, std.os.args())?
+            std.sys.Stdio.write_out("${build(options)?}\n")?
+            0
+        } catch {
+            Refusal { message } => {
+                std.sys.Stdio.eprintln("blud: $message")
+                1
+            },
+            std.sys.IoError { path, kind } => {
+                std.sys.Stdio.eprintln("blud: $path: $kind")
+                1
+            },
+            usage => cli.report(usage),
+        }
+    }
+}

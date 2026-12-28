@@ -1,0 +1,429 @@
+/// Markdown to HTML, with links from names to items and from files to pages. `render/html.blood` has the HTML in it.
+namespace blud
+
+/// Where a text stands.
+pub struct TextPlace {
+    /// The page that it is for, from the root of the site.
+    page: str
+    /// Where names in it are looked up.
+    space: str = ""
+    /// The file that it is from, for its links to other files.
+    file: str = ""
+    /// What the ids of its headings start with, so that they differ from those of the page.
+    prefix: str = ""
+    /// By how many levels its headings go down.
+    shift: u64 = 0
+}
+
+/// An element that is open. One from HTML in the text may only close within the element of Markdown around it.
+pub struct Open {
+    tag: str
+    is_html: bool
+}
+
+pub struct Writer {
+    open: Vec<Open> = []
+    /// How often each id was wanted.
+    ids: Map<str, u64> = Map.new()
+    /// Text so far. The parser gives it in pieces, and splits `[[name]]` too.
+    text: Vec<u8> = []
+    /// The code before this text had `[[` in front, so `]]` is due.
+    is_bracketed: bool = false
+    /// In a link or heading, where no other link may be.
+    no_links: u64 = 0
+    is_link_open: bool = false
+    /// In an image, whose text becomes its `alt`.
+    images: u64 = 0
+    image: str = ""
+}
+
+/// Adds the headings to `headings`.
+priv fn write_prose(site: Site, text: str, place: TextPlace, mut headings: Vec<Heading>, mut out: Vec<u8>) {
+    let writer = Writer {}
+    md.parse_events(text, .Gfm) { batch, mut inlines => write_blocks(site, place, batch, mut inlines, mut writer, mut headings, mut out) }
+    close_to(mut writer, 0, mut out)
+}
+
+priv fn open_block(tag: str, mut writer: Writer, mut out: Vec<u8>) {
+    out.push_str("<${tag}>")
+    writer.open.push(Open { tag: tag.clone(), is_html: false })
+}
+
+priv fn close_to(mut writer: Writer, len: u64, mut out: Vec<u8>) {
+    while writer.open.len() > len {
+        let last = writer.open.pop() ?? break
+        out.push_str("</${last.tag}>")
+        if !last.is_html { out.push('\n') }
+    }
+}
+
+/// Closes the innermost block that is one of `tags`, with what HTML has left open in it.
+priv fn close_block(tags: [str], mut writer: Writer, mut out: Vec<u8>) {
+    let at = writer.open.len()
+    while at > 0 {
+        at -= 1
+        if !writer.open[at].is_html && tags.any({ tag => tag == writer.open[at].tag }) {
+            close_to(mut writer, at, mut out)
+            return
+        }
+    }
+}
+
+priv fn write_blocks(site: Site, place: TextPlace, batch: md.Batch, mut inlines: md.Inlines, mut writer: Writer, mut headings: Vec<Heading>,
+    mut out: Vec<u8>) {
+    for i in 0..batch.events.len {
+        match batch.events[i] {
+            .Quote { count } => {
+                for _ in 0..count { open_block("blockquote", mut writer, mut out) }
+                if i + 1 < batch.events.len && batch.events[i + 1] is .Para { text, .. } {
+                    let kind = alert_kind(text.slice(batch.text))
+                    if !kind.is_empty() {
+                        out.truncate(out.len() - "<blockquote>".len())
+                        out.push_str("<blockquote class=\"alert ${kind}\"><strong>${kind[..1].clone().upper()}${kind[1..]}</strong>\n")
+                    }
+                }
+            },
+            .EndQuote { count } => { for _ in 0..count { close_block(["blockquote"], mut writer, mut out) } },
+            .Item { kind, position, task } => {
+                if position is .First { .. } {
+                    if kind is .Ordered { start } && start != 1 {
+                        out.push_str("<ol start=\"${start}\">")
+                        writer.open.push(Open { tag: "ol", is_html: false })
+                    } else { open_block(if kind is .Bullet { "ul" } else { "ol" }, mut writer, mut out) }
+                }
+                open_block("li", mut writer, mut out)
+                match task {
+                    .Checked => out.push_str("<input type=\"checkbox\" checked disabled>"),
+                    .Unchecked => out.push_str("<input type=\"checkbox\" disabled>"),
+                    .None => (),
+                }
+            },
+            .EndItem => close_block(["li"], mut writer, mut out),
+            .EndList { count, .. } => { for _ in 0..count { close_block(["ul", "ol"], mut writer, mut out) } },
+            .Heading { level, text } => {
+                let source = text.slice(batch.text)
+                let title = plain_text(source, mut inlines)
+                let id = heading_id("${place.prefix}${slug(title)}", mut writer)
+                let to = std.num.min(level + place.shift, 6)
+                out.push_str("<h${to} id=\"${escaped(id)}\"><a class=\"anchor\" href=\"#${escaped(id)}\">")
+                writer.no_links += 1
+                write_inlines(site, place, source, false, mut inlines, mut writer, mut out)
+                writer.no_links -= 1
+                out.push_str("</a></h${to}>\n")
+                headings.push(Heading { level: to, id, text: title })
+            },
+            .Para { text, .. } => {
+                let is_tight = md.is_tight_para(batch.events, i)
+                if !is_tight { out.push_str("<p>") }
+                let source = text.slice(batch.text)
+                // The first line of an alert is its title, which is there already.
+                let start = if i > 0 && batch.events[i - 1] is .Quote { .. } { alert_kind(source).len() } else { 0 }
+                write_inlines(site, place, source[if start == 0 { 0 } else { std.num.min(start + 4, source.len) }..], false, mut inlines, mut writer, mut out)
+                if !is_tight { out.push_str("</p>\n") }
+            },
+            .Rule => out.push_str("<hr>\n"),
+            .Code { info, text } => {
+                let named = std.text.from_utf8_lossy(info.slice(batch.text)).trim()
+                let lang = named[..named.find_byte_from(0, { c => c == ' ' || c == ',' }) ?? named.len()].clone()
+                if lang.is_empty() && place.file.ends_with(".blood") { lang = "blood" }
+                write_code_block(std.text.from_utf8_lossy(text.slice(batch.text)), lang, mut out)
+            },
+            .Raw { text } => {
+                write_html(site, place, text.slice(batch.text), mut writer, mut out)
+                out.push('\n')
+            },
+            .Table { text, layout } => write_table(site, place, text.slice(batch.text), batch.columns[layout.start..layout.end], layout.body, mut inlines,
+                mut writer, mut out),
+        }
+    }
+}
+
+/// `warning` of `> [!WARNING]`, the way GitHub writes a box in Markdown, or "".
+priv fn alert_kind(text: [u8]) -> str {
+    for kind in ["note", "tip", "important", "warning", "caution"] {
+        let end = kind.len() + 3
+        if text.len >= end && std.text.from_utf8_lossy(text[..end]).lower() == "[!$kind]" && (text.len == end || text[end] == '\n') { return kind.clone() }
+    }
+    ""
+}
+
+priv fn write_table(site: Site, place: TextPlace, table: [u8], columns: [md.TableColumn], body: u64, mut inlines: md.Inlines, mut writer: Writer,
+    mut out: Vec<u8>) {
+    out.push_str("<div class=\"table\"><table>\n<thead><tr>")
+    for column in columns {
+        write_cell(site, place, "th", column.cell.slice(table), column.align, mut inlines, mut writer, mut out)
+    }
+    out.push_str("</tr></thead>\n<tbody>\n")
+    let cells: Vec<md.Span> = []
+    let at = body
+    while at < table.len {
+        let end = std.bytes.find_byte(table, at, table.len, '\n')
+        let row = table[at..end]
+        cells.clear()
+        md.split_table_row(row, mut cells)
+        out.push_str("<tr>")
+        for i in 0..columns.len {
+            write_cell(site, place, "td", if i < cells.len() { cells[i].slice(row) } else { row[0..0] }, columns[i].align, mut inlines, mut writer, mut out)
+        }
+        out.push_str("</tr>\n")
+        at = end + 1
+    }
+    out.push_str("</tbody></table></div>\n")
+}
+
+priv fn write_cell(site: Site, place: TextPlace, tag: str, text: [u8], align: md.Align, mut inlines: md.Inlines, mut writer: Writer, mut out: Vec<u8>) {
+    let side = match align {
+        .Center => " align=\"center\"",
+        .Right => " align=\"right\"",
+        _ => "",
+    }
+    out.push_str("<${tag}${side}>")
+    write_inlines(site, place, text, true, mut inlines, mut writer, mut out)
+    out.push_str("</${tag}>")
+}
+
+priv fn write_inlines(site: Site, place: TextPlace, source: [u8], is_cell: bool, mut inlines: md.Inlines, mut writer: Writer, mut out: Vec<u8>) {
+    let open = writer.open.len()
+    if is_cell { inlines.parse_cell(source) { event => write_inline(site, place, event, mut writer, mut out) } } else {
+        inlines.parse(source) { event => write_inline(site, place, event, mut writer, mut out) }
+    }
+    write_text(site, place, mut writer, mut out)
+    close_to(mut writer, open, mut out)
+}
+
+priv fn write_inline(site: Site, place: TextPlace, event: md.Inline, mut writer: Writer, mut out: Vec<u8>) {
+    if event is .Text { text } {
+        writer.text.push_bytes(text)
+        return
+    }
+    if writer.images > 0 {
+        match event {
+            .Code { text } => writer.text.push_bytes(text),
+            .Image { .. } => writer.images += 1,
+            .EndImage => {
+                writer.images -= 1
+                if writer.images == 0 {
+                    out.push_str("<img src=\"${escaped(writer.image)}\" alt=\"")
+                    escape_bytes(writer.text, mut out)
+                    out.push_str("\">")
+                    writer.text.clear()
+                }
+            },
+            _ => (),
+        }
+        return
+    }
+    if event is .Code { text } {
+        let len = writer.text.len()
+        let is_bracketed = len >= 2 && writer.text[len - 1] == '[' && writer.text[len - 2] == '['
+        if is_bracketed { writer.text.truncate(len - 2) }
+        write_text(site, place, mut writer, mut out)
+        writer.is_bracketed = is_bracketed
+        let name = std.text.from_utf8_lossy(text)
+        // A word like `path` is more often a parameter than the function of that name.
+        let to = if is_bracketed || name.ends_with("()") || name.find_byte_from(0, { c => c == '.' || (c >= 'A' && c <= 'Z') }) is .Some(_) { find_page(site, name, place.space) } else { "" }
+        write_name(name, to, place, writer, mut out)
+        return
+    }
+    write_text(site, place, mut writer, mut out)
+    match event {
+        .Html { text } => write_html(site, place, text, mut writer, mut out),
+        .Autolink { kind, text, safe } => {
+            let start = match kind {
+                .Email => "mailto:",
+                .Www => "http://",
+                _ => "",
+            }
+            let is_link = safe && writer.no_links == 0
+            if is_link {
+                out.push_str("<a href=\"${start}")
+                escape_bytes(text, mut out)
+                out.push_str("\">")
+            }
+            escape_bytes(text, mut out)
+            if is_link { out.push_str("</a>") }
+        },
+        .Open { tag } => out.push_str("<${inline_tag(tag)}>"),
+        .Close { tag } => out.push_str("</${inline_tag(tag)}>"),
+        .Link { dest, title, .. } => {
+            let href = link_href(site, place, std.text.from_utf8_lossy(dest), false)
+            writer.is_link_open = !href.is_empty() && writer.no_links == 0
+            writer.no_links += 1
+            if writer.is_link_open {
+                out.push_str("<a href=\"${escaped(href)}\"")
+                if title is .Some(text) {
+                    out.push_str(" title=\"")
+                    escape_bytes(text, mut out)
+                    out.push('"')
+                }
+                out.push('>')
+            }
+        },
+        .EndLink => {
+            if writer.is_link_open { out.push_str("</a>") }
+            writer.is_link_open = false
+            writer.no_links -= 1
+        },
+        .Image { dest, .. } => {
+            writer.images = 1
+            writer.image = link_href(site, place, std.text.from_utf8_lossy(dest), true)
+        },
+        .Break { kind } => out.push_str(if kind is .Hard { "<br>\n" } else { "\n" }),
+        .Text { .. } | .Code { .. } | .EndImage => (),
+    }
+}
+
+priv fn inline_tag(tag: md.Tag) -> str {
+    match tag {
+        .Em => "em",
+        .Strong => "strong",
+        .Del => "del",
+    }
+}
+
+/// Writes the text that has come so far, with `[[name]]` as links.
+priv fn write_text(site: Site, place: TextPlace, mut writer: Writer, mut out: Vec<u8>) {
+    let text = std.text.from_utf8_lossy(writer.text)
+    writer.text.clear()
+    let at: u64 = 0
+    if writer.is_bracketed {
+        if text.starts_with("]]") { at = 2 }
+        writer.is_bracketed = false
+    }
+    while at < text.len() {
+        let start = text.find_sub_in(at, text.len(), "[[") ?? break
+        let end = text.find_sub_in(start, text.len(), "]]") ?? break
+        escape_html(text[at..start], mut out)
+        let name = text[start + 2..end].clone()
+        // `[[1, 2], [3, 4]]` is no name.
+        if is_name(name) { write_name(name, find_page(site, name, place.space), place, writer, mut out) } else { escape_html(text[start..end + 2], mut out) }
+        at = end + 2
+    }
+    escape_html(text[at..], mut out)
+}
+
+priv fn is_name(text: str) -> bool {
+    let bytes: [u8] = text
+    !text.is_empty() && bytes.all({ byte => is_name_byte(byte) || byte == '.' || byte == '(' || byte == ')' })
+}
+
+/// The name of an item, linked to `to` if that is not "".
+priv fn write_name(name: str, to: str, place: TextPlace, writer: Writer, mut out: Vec<u8>) {
+    let is_link = !to.is_empty() && writer.no_links == 0
+    if is_link {
+        out.push_str("<a href=\"")
+        write_href(place.page, to, mut out)
+        out.push_str("\">")
+    }
+    out.push_str("<code>")
+    escape_html(name, mut out)
+    out.push_str("</code>")
+    if is_link { out.push_str("</a>") }
+}
+
+/// The address for a link in a text, or "" if it may not or cannot be one.
+priv fn link_href(site: Site, place: TextPlace, dest: str, is_image: bool) -> str {
+    if dest.starts_with("#") { return if place.prefix.is_empty() { dest.clone() } else { "#${place.prefix}${dest[1..]}" } }
+    let start = dest.trim().lower()
+    for scheme in ["https://", "http://", "mailto:"] { if start.starts_with(scheme) { return dest.trim() } }
+    if (dest.find(":") ?? dest.len()) < (dest.find("/") ?? dest.len()) || start.starts_with("//") { return "" }
+
+    let end = dest.find_byte_from(0, { c => c == '#' || c == '?' }) ?? dest.len()
+    let written = dest[..end].clone()
+    let named = written.replace("%20", " ")
+    // On GitHub `/docs` is in the repository too.
+    let path = std.path.normalize(if named.starts_with("/") { named[1..].clone() } else { std.path.join(parent_of(place.file), named) })
+    if path.starts_with("..") { return "" }
+    let page = site.pages.lookup(path) ?? ""
+    if !page.is_empty() && !is_image {
+        let out: Vec<u8> = []
+        write_href(place.page, page, mut out)
+        return "${std.text.from_utf8_lossy(out)}${dest[end..]}"
+    }
+    let repository = site.project.repository
+    if repository.url.is_empty() { return "" }
+    if !is_image { return "${file_url(repository, path)}${dest[end..]}" }
+    if repository.url.starts_with("https://github.com/") {
+        return "https://raw.githubusercontent.com/${repository.url["https://github.com/".len()..]}/${repository.commit}/${path}"
+    }
+    "${repository.url}/raw/${repository.commit}/${path}"
+}
+
+/// As GitHub makes it, so that links to headings work in both places.
+priv fn slug(title: str) -> str {
+    let out: Vec<u8> = Vec.with_capacity(title.len())
+    let lower = title.lower()
+    let bytes: [u8] = lower
+    for byte in bytes {
+        if is_name_byte(byte) || byte == '-' { out.push(byte) } else if byte == ' ' { out.push('-') }
+    }
+    std.text.from_utf8_lossy(out)
+}
+
+priv fn heading_id(wanted: str, mut writer: Writer) -> str {
+    let count = writer.ids.lookup(wanted) ?? 0
+    writer.ids.insert(wanted.clone(), count + 1)
+    if count == 0 { wanted.clone() } else { "${wanted}-${count}" }
+}
+
+/// Inline Markdown without its marks. Images are left out.
+priv fn plain_text(source: [u8], mut inlines: md.Inlines) -> str {
+    let out: Vec<u8> = []
+    let images: u64 = 0
+    inlines.parse(source) { event =>
+        match event {
+            .Image { .. } => images += 1,
+            .EndImage => images -= 1,
+            .Text { text } | .Code { text } | .Autolink { text, .. } => if images == 0 { out.push_bytes(text) },
+            .Break { .. } => out.push(' '),
+            _ => (),
+        }
+    }
+    std.text.from_utf8_lossy(out).replace("[[", "").replace("]]", "").trim()
+}
+
+/// The first sentence of the first paragraph that is not in a quote, without markup.
+priv fn summary_of(text: str) -> str {
+    let found = ""
+    let depth: u64 = 0
+    if text.is_empty() { return found }
+    md.parse_events(text, .Gfm) { batch, mut inlines =>
+        for event in batch.events {
+            if !found.is_empty() { break }
+            match event {
+                .Quote { count } => depth += count,
+                .EndQuote { count } => depth -= count,
+                .Para { text: part, .. } => if depth == 0 { found = plain_text(part.slice(batch.text), mut inlines) },
+                _ => (),
+            }
+        }
+    }
+    let bytes: [u8] = found
+    for at in 0..bytes.len {
+        if bytes[at] != '.' && bytes[at] != '!' && bytes[at] != '?' { continue }
+        // Not after `e.g.`, whose sentence goes on in lower case.
+        if at + 1 == bytes.len || (bytes[at + 1] == ' ' && (at + 2 >= bytes.len || bytes[at + 2] < 'a' || bytes[at + 2] > 'z')) { return found[..at + 1].clone() }
+    }
+    found
+}
+
+/// The same for agents: names in `[[..]]` become links to the Markdown of their pages.
+priv fn write_markdown(site: Site, text: str, place: TextPlace, mut out: Vec<u8>) {
+    let at: u64 = 0
+    while at < text.len() {
+        let start = text.find_sub_in(at, text.len(), "[[") ?? break
+        let end = text.find_sub_in(start, text.len(), "]]") ?? break
+        out.push_str(text[at..start])
+        let inside = text[start + 2..end].clone()
+        let name = inside.replace("`", "")
+        let to = find_page(site, name, place.space)
+        if to.is_empty() { out.push_str(text[start..end + 2]) } else {
+            out.push_str("[`${name}`](")
+            write_href(place.page, markdown_path(to), mut out)
+            out.push(')')
+        }
+        at = end + 2
+    }
+    out.push_str(text[at..].trim_end())
+    out.push_str("\n\n")
+}

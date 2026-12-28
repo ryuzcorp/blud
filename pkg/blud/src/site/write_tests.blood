@@ -1,0 +1,48 @@
+namespace blud
+
+priv fn sample() -> Project {
+    Project { root: "/x", title: "a", version: "1", readme: "hello", packages: [Package { name: "a", dir: "", doc: "The a." }],
+        sources: [Source { path: "src/lib.blood", text: "namespace a\n", package: 0 }],
+        guides: [Guide { path: "start", title: "Start <now>", text: "text", file: "docs/start.md" }, Guide { path: "deep/er", title: "Deeper", text: "text", file: "docs/deep/er.md" }],
+        examples: [Example { name: "one", text: "One.", files: [Source { path: "examples/one/src/main.blood", text: "fn main() {}", package: 0 }] }],
+        items: [Item { name: "a.B", space: "a", kind: .Struct, code: "pub struct B", package: 0, file: "src/lib.blood" }, Item { name: "a.B.c", space: "a", kind: .Fn, owner: "a.B", code: "", package: 0, file: "src/lib.blood" }] }
+}
+
+test "a site has all its pages, and replaces only its own files" {
+    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+        let site = new_site(sample(), "https://x.dev/a/")
+        std.sys.Fs.make_dir_all("/out")?
+        std.sys.Fs.write("/out/CNAME", b"x.dev".to_vec())?
+        for _ in 0..2 {
+            clear_output("/out")?
+            let built = write_site(site, "/out", "https://x.dev/a/")?
+            assert built.pages == 9
+        }
+        for path in ["index.html", "index.md", "guide/start.html", "guide/deep/er.md", "examples/one.html", "examples/index.html", "api/a/index.html", "api/a/struct.B.html", "src/src/lib.blood.html", "404.html", "CNAME", ".nojekyll"] {
+            assert std.sys.Fs.exists("/out/$path")?
+        }
+        let llms = std.sys.Fs.read_text("/out/llms.txt")?
+        assert llms.contains("- [a.B](https://x.dev/a/api/a/struct.B.md)")
+        assert !llms.contains("a.B.c")
+        assert std.sys.Fs.read_text("/out/sitemap.xml")?.contains("<loc>https://x.dev/a/api/a/</loc>")
+        assert std.sys.Fs.read_text("/out/assets/search.js")?.contains("[\"guide\",\"Start <now>\",\"guide/start.html\"")
+        assert std.sys.Fs.read_text("/out/guide/start.html")?.contains("Start &lt;now&gt;")
+        assert std.sys.Fs.read_text("/out/404.html")?.contains("<base href=\"https://x.dev/a/\">")
+    }
+}
+
+test "a folder with other files is left alone" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/out/src")?
+        std.sys.Fs.write("/out/src/lib.blood", b"x".to_vec())?
+        let refusal = try {
+            clear_output("/out")?
+            ""
+        } catch {
+            Refusal { message } => message,
+            _ => ?,
+        }
+        assert refusal.contains("not make")
+        assert std.sys.Fs.exists("/out/src/lib.blood")?
+    }
+}

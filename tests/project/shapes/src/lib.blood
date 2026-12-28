@@ -1,0 +1,76 @@
+/// The introduction of `shapes`, with a [[Circle]] and a [[shapes.solid.Cube]].
+namespace shapes
+
+/// What has an area. Implemented by [[Circle]].
+pub trait Area {
+    /// In square units, never negative.
+    fn area(x: Self) -> f64;
+}
+
+/// A circle.
+///
+///     let c = Circle.new(2.0)
+///     assert c.radius == 2.0
+///
+/// # Notes
+///
+/// Not `<b>bold</b>` & not [missing]. See [[no.such.Name]] and `Circle.new()`.
+@derive(Eq, Copy)
+pub struct Circle {
+    /// From the center to the edge, `{ "}" }`.
+    pub radius: f64 = 1.0,
+    pub closing: u8 = '}',
+    priv secret: u64 = 0,
+}
+
+/// Makes one.
+pub fn Circle.new(radius: f64) -> Circle { Circle { radius: radius } }
+
+/// Grows it, `times` times.
+pub fn Circle.grow(mut c: Circle, times: f64 = 2.0) { c.radius = c.radius * times }
+
+impl Area for Circle {
+    fn area(x: Circle) -> f64 { x.radius * x.radius * 3.14 }
+}
+
+/// The largest radius.
+pub const Circle.MAX: f64 = 1000.0
+
+/// Same name as [[Circle]] but for its case.
+pub fn circle() -> Circle { Circle.new(1.0) }
+
+/// Why a shape is refused.
+pub enum ShapeError {
+    TooBig,
+    /// Fewer than three.
+    Corners { count: u64 },
+    Named(str, u64),
+}
+
+/// Checks `n` corners.
+pub fn check_corners<T: Area>(shape: T, n: u64) -> u64
+fails { ShapeError }
+ensures { r => r >= 3 } {
+    if n < 3 { fail ShapeError.Corners { count: n } }
+    if shape.area() > 1e9 { fail ShapeError.TooBig }
+    n
+}
+
+/// Of a corner.
+pub type Degrees = u64 where self <= 360
+
+/// Not for others.
+priv fn hidden() -> u64 { 1 }
+
+/// Where shapes are kept.
+pub service Store {
+    /// Keeps one.
+    fn keep(c: Circle);
+    fn count() -> u64;
+}
+
+/// Keeps nothing.
+pub layer Store.Null: Store {
+    fn keep(_c: Circle) {}
+    fn count() -> u64 { hidden() - 1 }
+}

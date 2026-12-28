@@ -1,0 +1,130 @@
+namespace blud
+
+priv fn example_item(name: str, kind: Kind, code: str) -> Item { Item { name: name.clone(), space: "a", kind, code: code.clone(), package: 0, file: "src/lib.blood" } }
+
+priv fn example_site() -> Site {
+    let router = example_item("a.Router", .Struct, "pub struct a.Router {\n    size: u64,\n}")
+    router.members = [Member { name: "size", code: "size: u64", doc: "How many." }, Member { name: "bare", code: "bare: u64" }]
+    let get = example_item("a.Router.get", .Fn, "pub fn a.Router.get(r: Router)")
+    get.owner = "a.Router"
+    let content = example_item("a.Content", .Struct, "pub struct a.Content {}")
+    let inner = example_item("a.b.Inner", .Struct, "pub struct a.b.Inner {}")
+    inner.space = "a.b"
+    new_site(Project { root: "/x", title: "a", packages: [Package { name: "a", dir: "pkg/a" }],
+        sources: [Source { path: "src/lib.blood", text: "namespace a\n", package: 0 }],
+        guides: [Guide { path: "start", title: "Start", text: "", file: "docs/start.md" }],
+        examples: [Example { name: "demo", text: "", files: [Source { path: "examples/demo/src/main.blood", text: "", package: 0 }] }],
+        items: [router, get, content, inner], repository: Repository { url: "https://github.com/x/a", commit: "abc" } }, "")
+}
+
+priv fn prose_of(text: str, page: str) -> str {
+    let headings: Vec<Heading> = []
+    let out: Vec<u8> = []
+    write_prose(example_site(), text, TextPlace { page: page.clone(), space: "a", file: "README.md" }, mut headings, mut out)
+    std.text.from_utf8_lossy(out)
+}
+
+priv fn link(from: str, to: str) -> str {
+    let out: Vec<u8> = []
+    write_href(from, to, mut out)
+    std.text.from_utf8_lossy(out)
+}
+
+test "links are relative, so a site works in any folder" {
+    assert link("index.html", "api/a/index.html") == "api/a/index.html"
+    assert link("api/a/struct.X.html", "api/a/struct.Y.html") == "struct.Y.html"
+    assert link("api/a/struct.X.html", "guide/deep/x.html") == "../../guide/deep/x.html"
+    assert link("api/a/struct.X.html", "api/a/struct.X.html#get") == "#get"
+    assert link("api/a/index.html", "api/a.b/index.html") == "../a.b/index.html"
+    assert link("index.html", "src/a b\"<%.blood.html") == "src/a%20b%22%3C%25.blood.html"
+}
+
+test "names are looked up in the namespace, around it, and as a whole" {
+    let site = example_site()
+    assert find_page(site, "Router", "a") == "api/a/struct.Router.html"
+    assert find_page(site, "Router.get()", "a.b") == "api/a/struct.Router.html#get"
+    assert find_page(site, "a.b.Inner", "c") == "api/a.b/struct.Inner.html"
+    assert find_page(site, "Router.size", "a") == "api/a/struct.Router.html#field.size"
+    // It has no entry of its own.
+    assert find_page(site, "Router.bare", "a") == "api/a/struct.Router.html"
+    assert find_page(site, "b", "a") == "api/a.b/index.html"
+    for name in ["Nope", "", "()", ".", "Router.", ".Router", "Router..get"] { assert find_page(site, name, "a") == "" }
+}
+
+test "names in brackets are links or code, and other brackets stay" {
+    let html = prose_of("See [[Router]], [[Nope]], `Router.get`, `size` and [[1, 2], [3, 4]] or [[ or ]].", "index.html")
+    assert html.contains("<a href=\"api/a/struct.Router.html\"><code>Router</code></a>")
+    assert html.contains(" <code>Nope</code>,")
+    assert html.contains("<a href=\"api/a/struct.Router.html#get\"><code>Router.get</code></a>")
+    assert html.contains("<code>size</code>")
+    assert html.contains("[[1, 2], [3, 4]] or [[ or ]].")
+}
+
+test "links to files lead to their pages, or to the repository" {
+    let html = prose_of("[a](docs/start.md#x) [b](/examples/demo) [c](src/lib.blood) [d](pkg/a) [e](LICENSE) [f](../out) ![g](pic.png)", "index.html")
+    assert html.contains("href=\"guide/start.html#x\"")
+    assert html.contains("href=\"examples/demo.html\"")
+    assert html.contains("href=\"src/src/lib.blood.html\"")
+    assert html.contains("href=\"api/a/index.html\"")
+    assert html.contains("/abc/LICENSE\"")
+    assert !html.contains("../out")
+    assert html.contains("src=\"https://raw.githubusercontent.com/x/a/abc/pic.png\"")
+}
+
+test "HTML that could do harm is text" {
+    let html = prose_of("<script>alert(1)</script>\n\n<b onclick=\"x\">b</b> [x](javascript:alert(1)) <a href=\" JavaScript:x\">y</a> <a href=\"&#106;avascript:x\">z</a> <iframe src=\"//x\"></iframe>\n\nVec<str> <!-- no -->\n", "index.html")
+    assert !html.contains("<script")
+    assert !html.contains("<iframe")
+    assert !html.lower().contains("javascript:")
+    assert !html.contains("onclick")
+    assert !html.contains("no -->")
+    assert html.contains("<b>b</b>")
+    assert html.contains("Vec&lt;str&gt;")
+}
+
+test "HTML that is not closed does not reach out of its text" {
+    for text in ["<div><b>x", "</div></b>x", "<div>\n\n# T\n\n</p></div></div>", "- <details>\n- b", "> <div>\n\nx", "*a <b>c* d</b>"] {
+        let html = prose_of(text, "index.html")
+        for tag in ["div", "b", "details", "li", "blockquote", "em"] { assert html.split("<${tag}>").len() == html.split("</${tag}>").len() }
+    }
+    for text in ["<", "<a", "<a href=", "<a href=\"", "<!--", "</", "<a =\">", "[[", "[](", "```", "|a|\n|-|", "\0"] { let _ = prose_of(text, "index.html") }
+}
+
+test "headings are linked, and have their own ids" {
+    let html = prose_of("# Hello, World!\n\n## It's `x`\n\n## It's `x`\n\n## Ä b\n", "index.html")
+    assert html.contains("id=\"hello-world\"")
+    assert html.contains("id=\"its-x\"")
+    assert html.contains("id=\"its-x-1\"")
+    assert html.contains("id=\"ä-b\"")
+}
+
+test "a quote with a kind is an alert" {
+    let html = prose_of("> [!WARNING]\n> It is `hot`.\n\n> [!note]\n\n> [!WHAT]\n> x\n", "index.html")
+    assert html.contains("<blockquote class=\"alert warning\"><strong>Warning</strong>\n<p>It is <code>hot</code>.</p>\n</blockquote>")
+    assert html.contains("<strong>Note</strong>")
+    assert html.contains("<blockquote><p>[!WHAT]")
+}
+
+test "a summary is the first sentence without marks" {
+    assert summary_of("Reads a [[Router]] as `x`, e.g. this one. More.") == "Reads a Router as x, e.g. this one."
+    assert summary_of("# Title\n\nText\nof two lines") == "Text of two lines"
+    assert summary_of("Uses 0.5 of it! Yes.") == "Uses 0.5 of it!"
+    assert summary_of("> [!NOTE]\n> Aside.\n\nText.") == "Text."
+    assert summary_of("") == ""
+}
+
+test "code is in color, with links to types, but not from the names of variants" {
+    let site = example_site()
+    let out: Vec<u8> = []
+    write_linked_code(site, "pub enum a.X {\n    Content, Other(Content),\n}", CodePlace { page: "index.html", space: "a", own: "", is_enum: true }, mut out)
+    let html = std.text.from_utf8_lossy(out)
+    assert html.split("href=").len() == 2
+    assert html.contains("(<a class=\"t\" href=\"api/a/struct.Content.html\">Content</a>)")
+    let block: Vec<u8> = []
+    write_code_block("let a = \"\"\"<b>\nx\"\"\" // &", "blood", mut block)
+    let text = std.text.from_utf8_lossy(block)
+    assert text.contains("&lt;b&gt;")
+    // A string of two lines is one on both.
+    assert text.contains("<span class=\"s\">x")
+    assert text.contains("<span class=\"c\">// &amp;</span>")
+}

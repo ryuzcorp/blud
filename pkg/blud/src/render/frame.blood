@@ -1,0 +1,149 @@
+/// What is around every page: the head, the header, the navigation and the list of headings.
+namespace blud
+
+/// A longer list helps nobody to find a name, and would be in every page of the namespace.
+priv const MOST_LINKS: u64 = 300
+
+priv fn frame(site: Site, page: Page) -> str {
+    let project = site_project(site)
+    let root = "../".repeat(page.path.split_views("/").len() - 1)
+    let out: Vec<u8> = Vec.with_capacity(page.body.len() + 16_384)
+    let title = if page.title == project.title || page.path == "index.html" { escaped(project.title) } else { "${escaped(page.title)} - ${escaped(project.title)}" }
+    out.push_str("<!doctype html>\n<html lang=\"en\" class=\"${THEME_LIGHT}\" data-root=\"${root}\">\n<head><meta charset=\"utf-8\">\n")
+    out.push_str("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>${title}</title>\n")
+    if !page.summary.is_empty() { out.push_str("<meta name=\"description\" content=\"${escaped(page.summary)}\">\n") }
+    if !site.url.is_empty() {
+        out.push_str("<link rel=\"canonical\" href=\"${escaped(site.url)}${escaped(address(page.path))}\">\n<meta property=\"og:title\" content=\"${title}\">\n")
+        if !page.summary.is_empty() { out.push_str("<meta property=\"og:description\" content=\"${escaped(page.summary)}\">\n") }
+    }
+    if !page.markdown.is_empty() {
+        out.push_str("<link rel=\"alternate\" type=\"text/markdown\" href=\"${escaped(markdown_path(std.path.file_name(page.path) ?? page.path.clone()))}\">\n")
+    }
+    out.push_str("<link rel=\"stylesheet\" href=\"${root}assets/blud.css\"><script>")
+    out.push_str(THEME_BOOT)
+    out.push_str("</script><script defer src=\"${root}assets/blud.js\"></script></head>\n")
+    out.push_str(if page.path.starts_with("src/") { "<body class=\"wide\">\n" } else { "<body>\n" })
+    out.push_str("<a class=\"skip\" href=\"#main\">Skip to content</a>\n<header class=\"top\">\n<div data-island=\"menu\">")
+    out.push_str(ISLAND_MENU)
+    out.push_str("</div>\n<a class=\"brand\" href=\"${root}index.html\">${escaped(project.title)}")
+    if !project.version.is_empty() { out.push_str(" <span class=\"version\">${escaped(project.version)}</span>") }
+    out.push_str("</a>\n<div data-island=\"search\">")
+    out.push_str(ISLAND_SEARCH)
+    out.push_str("</div>\n")
+    if !project.repository.url.is_empty() {
+        out.push_str("<a class=\"repository\" href=\"${escaped(project.repository.url)}\">${if project.repository.url.contains("//github.com/") { "GitHub" } else { "Repository" }}</a>\n")
+    }
+    out.push_str("<div data-island=\"theme\">")
+    out.push_str(ISLAND_THEME)
+    out.push_str("</div>\n</header>\n<div class=\"shell\">\n<nav class=\"side links\" aria-label=\"Site\">\n")
+    write_marked_navigation(site, page.path, mut out)
+    out.push_str("</nav>\n<main id=\"main\">\n")
+    if !page.crumbs.is_empty() {
+        out.push_str("<nav class=\"crumbs\" aria-label=\"Breadcrumb\"><ol>")
+        for crumb in page.crumbs {
+            if crumb.href.is_empty() { out.push_str("<li aria-current=\"page\">${escaped(crumb.text)}</li>") } else {
+                write_entry(page.path, crumb.href, crumb.text, mut out)
+            }
+        }
+        out.push_str("</ol></nav>\n")
+    }
+    out.push_str(page.body)
+    out.push_str("<footer>Made with <a href=\"https://github.com/ryuzcorp/blud\">blud</a></footer>\n</main>\n")
+    if page.headings.any({ heading => heading.level == 2 || heading.level == 3 }) {
+        out.push_str("<aside class=\"toc links\" aria-label=\"On this page\"><h2>On this page</h2><ul>\n")
+        write_headings(page.headings, mut out)
+        out.push_str("</ul></aside>\n")
+    }
+    out.push_str("</div>\n</body></html>\n")
+    std.text.from_utf8_lossy(out)
+}
+
+/// Those of the second level, each with a list of the ones of the third below it.
+priv fn write_headings(headings: [Heading], mut out: Vec<u8>) {
+    let is_open = false
+    let is_inner = false
+    for heading in headings {
+        if heading.level != 2 && heading.level != 3 { continue }
+        let is_below = heading.level == 3 && is_open
+        if is_inner && !is_below { out.push_str("</ul>") }
+        if is_open && !is_below { out.push_str("</li>\n") }
+        if is_below && !is_inner { out.push_str("\n<ul>\n") }
+        out.push_str("<li><a href=\"#${escaped(heading.id)}\">${escaped(heading.text)}</a>")
+        if is_below { out.push_str("</li>\n") }
+        is_inner = is_below
+        if !is_below { is_open = true }
+    }
+    if is_inner { out.push_str("</ul>") }
+    if is_open { out.push_str("</li>\n") }
+}
+
+/// The navigation, with the entry of the page itself marked. Pages of a namespace share one that is made already.
+priv fn write_marked_navigation(site: Site, page: str, mut out: Vec<u8>) {
+    let folder = page.strip_prefix("api/") ?? ""
+    let space = folder[..folder.find("/") ?? 0].clone()
+    if !space.is_empty() && site.navigation.get_view(if space == "_" { "" } else { space }) is .Some(shared) {
+        write_marked(shared, page, mut out)
+        return
+    }
+    let made: Vec<u8> = []
+    write_navigation(site, page, "", mut made)
+    write_marked(std.text.from_utf8_lossy(made), page, mut out)
+}
+
+priv fn write_marked(text: str, page: str, mut out: Vec<u8>) {
+    let link: Vec<u8> = []
+    link.push_str("<a href=\"")
+    write_href(page, page, mut link)
+    link.push_str("\">")
+    let entry = std.text.from_utf8_lossy(link)
+    let at = text.find(entry) ?? text.len()
+    out.push_str(text[..at])
+    if at < text.len() {
+        out.push_str("<a aria-current=\"page\"")
+        out.push_str(text[at + 2..])
+    }
+}
+
+/// `space` is the namespace whose items are listed, or "".
+priv fn write_navigation(site: Site, page: str, space: str, mut out: Vec<u8>) {
+    let project = site_project(site)
+    if !project.guides.is_empty() {
+        out.push_str("<section><h2>Guides</h2><ul>\n")
+        for guide in project.guides { write_entry(page, "guide/${guide.path}.html", guide.title, mut out) }
+        out.push_str("</ul></section>\n")
+    }
+    out.push_str(if project.packages.len() > 1 { "<section><h2>Packages</h2><ul>\n" } else { "<section><h2>Reference</h2><ul>\n" })
+    for name in site_namespaces(site) { write_entry(page, space_page(name), space_title(name), mut out) }
+    out.push_str("</ul></section>\n")
+    let is_api = page.starts_with("api/")
+    if is_api && site.spaces.get_view(space) is .Some(places) {
+        let count: u64 = 0
+        for (kind, title) in LISTED {
+            let is_first = true
+            for at in places {
+                let item = project.items[at]
+                if item.kind != kind || count == MOST_LINKS { continue }
+                if is_first { out.push_str("<section><h2>${title}</h2><ul>\n") }
+                is_first = false
+                count += 1
+                write_entry(page, item_path(item), item.short(), mut out)
+            }
+            if !is_first { out.push_str("</ul></section>\n") }
+        }
+    }
+    if !project.examples.is_empty() {
+        out.push_str("<section><h2>Examples</h2><ul>\n<li><a href=\"")
+        write_href(page, "examples/index.html", mut out)
+        out.push_str("\">All examples</a><span class=\"count\">${project.examples.len()}</span></li>\n")
+        if page.starts_with("examples/") { for example in project.examples { write_entry(page, "examples/${example.name}.html", example.name, mut out) } }
+        out.push_str("</ul></section>\n")
+    }
+}
+
+priv fn write_entry(page: str, to: str, text: str, mut out: Vec<u8>) {
+    out.push_str("<li><a href=\"")
+    write_href(page, to, mut out)
+    out.push_str("\">")
+    escape_html(text, mut out)
+    out.push_str("</a></li>\n")
+}

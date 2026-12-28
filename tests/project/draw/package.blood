@@ -1,0 +1,8 @@
+/// `draw`: an app, so everything in it is shown.
+Package {
+    name: "draw"
+    version: "1.2.3"
+    src: "src"
+    entry: "draw.main"
+    deps: [Dep { name: "shapes", caps: [] }]
+}

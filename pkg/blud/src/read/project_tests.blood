@@ -1,0 +1,65 @@
+namespace blud
+
+priv fn put_all(files: [(str, str)]) needs { std.sys.Fs } fails { std.sys.IoError } {
+    for (path, text) in files {
+        std.sys.Fs.make_dir_all(std.path.parent(path) ?? "/")?
+        std.sys.Fs.write(path, std.text.into_bytes(text.clone()).into_vec())?
+    }
+}
+
+test "the packages of a workspace, without its examples, tests and what is made" {
+    provide { std.sys.MemFs } {
+        put_all([("/w/workspace.blood", "/// members: [\"no\"]\nWorkspace {\n    // One for all.\n    members: [\"pkg/*\", \"deep/**\", \"tool\", \"examples/*\"],\n}\n"),
+            ("/w/pkg/a/package.blood", "/// The a.\nPackage { name: \"a\", version: \"1.2.0\", deps: [Dep { name: \"no\" }] }\n"),
+            ("/w/pkg/a/src/lib.blood", "/// What a is.\nnamespace a\n"),
+            ("/w/pkg/a/src/lib_tests.blood", "namespace a\n"),
+            ("/w/pkg/a/src/site/page.blood", "namespace a.page\nfn main() {}\n"),
+            ("/w/pkg/a/tests/x.blood", "namespace a\n"),
+            ("/w/deep/one/two/package.blood", "Package { name: \"a.two\" }\n"),
+            ("/w/deep/one/two/two.blood", "namespace a.two\n"),
+            ("/w/deep/node_modules/x/package.blood", "Package { name: \"x\" }\n"),
+            ("/w/tool/package.blood", "Package { name: \"tool\" }\n"),
+            ("/w/tool/main.blood", "pub fn main() {}\n"),
+            ("/w/examples/e/package.blood", "Package { name: \"e\" }\n")])?
+        assert package_folders("/w")? == ["deep/one/two", "pkg/a", "tool"]
+        assert source_files("/w", "pkg/a")? == ["pkg/a/src/lib.blood"]
+        let manifest = read_text("/w/pkg/a/package.blood")?
+        assert manifest_text(manifest, "Package", "name") == "a"
+        assert manifest_text(manifest, "Package", "version") == "1.2.0"
+        assert manifest_text(manifest, "Package", "license") == ""
+        assert manifest_text("Package {", "Package", "name") == ""
+    }
+}
+
+test "the comment above a namespace is about the file" {
+    let docs: Vec<FileDoc> = []
+    read_file_docs("// License.\n\nlet\n/// About.\n///\n///     code\nnamespace r#a.b\n\n/// Not this.\nfn x() {}\n", "a.blood", mut docs)
+    assert docs.len() == 1
+    assert docs[0].space == "a.b"
+    assert docs[0].doc == "About.\n\n    code"
+}
+
+test "a guide has the title of its front matter, its heading or its file" {
+    let guide = read_guide("docs/a/first-steps.md", "---\ntitle: \"Go: now\"\norder: 2\n---\n\n# Go: now\n\nText.\n")
+    assert guide.path == "a/first-steps"
+    assert guide.title == "Go: now"
+    assert guide.order == 2
+    assert guide.text == "Text.\n"
+    assert read_guide("docs/x.md", "# Hi\nText.").title == "Hi"
+    assert read_guide("docs/first-steps.md", "Text.").title == "First steps"
+    for text in ["", "---\n", "---\n---\n", "---\n\n---\n", "# ", "#"] { let _ = read_guide("docs/x.md", text) }
+}
+
+test "the address of a repository, without what may be secret in it" {
+    for remote in ["https://github.com/ryuzcorp/blud.git", "git@github.com:ryuzcorp/blud.git", "ssh://git@github.com/ryuzcorp/blud", "https://user:token@github.com/ryuzcorp/blud"] {
+        assert web_address(remote) == "https://github.com/ryuzcorp/blud"
+    }
+    for remote in ["", "/srv/git/x", "https://github.com", "git@example.com:a/b"] { assert web_address(remote) == "" }
+}
+
+priv fn source_of(text: str) -> Source { Source { path: "x", text: text.clone(), package: 0 } }
+
+test "one question for all namespaces of a project" {
+    assert patterns_of([source_of("namespace a.b\n"), source_of("namespace a\n"), source_of("namespace c.d\n")]) == ["a.*", "c.d.*"]
+    assert patterns_of([source_of("namespace a\n"), source_of("fn main() {}\n")]) == ["*"]
+}

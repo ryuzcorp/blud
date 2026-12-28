@@ -1,0 +1,175 @@
+/// What blud knows of a project. `read/` fills it in from the sources and the compiler, `render/` and `site/` turn it into pages.
+///
+/// Everything in it is shown: `read/` leaves out what is private, unless the package shows that too.
+namespace blud
+
+@derive(Copy, Eq)
+pub enum Kind { Struct, Enum, Trait, Service, Layer, Bundle, Type, Fn, Const, Impl }
+
+/// The keyword of a kind, which is also the first part of the file name of a page: `struct.Router.html`.
+pub fn Kind.word(kind: Kind) -> str {
+    match kind {
+        .Struct => "struct",
+        .Enum => "enum",
+        .Trait => "trait",
+        .Service => "service",
+        .Layer => "layer",
+        .Bundle => "bundle",
+        .Type => "type",
+        .Fn => "fn",
+        .Const => "const",
+        .Impl => "impl",
+    }
+}
+
+/// A field of a struct, a variant of an enum, or a function of a trait, a service or an impl.
+pub struct Member {
+    name: str
+    /// As written, without its doc, its attributes and its body: `pub value: T`, `File { path: str }`, `fn of(fd: Fd) -> str`.
+    code: str
+    doc: str = ""
+    is_private: bool = false
+}
+
+pub struct Item {
+    /// The whole name, as `bxum.Router.get`. One of an impl is the compiler's: `bxum.FromRequest_for_str`.
+    name: str
+    /// Its namespace, `bxum`: `namespace` is a keyword.
+    space: str
+    kind: Kind
+    /// The whole name of the type that a function or constant belongs to (`bxum.Router`), if that is an item of the project.
+    owner: str = ""
+    /// Of an impl, as written: the trait with its arguments, and the type that has it.
+    trait_name: str = ""
+    target: str = ""
+    /// As written, each with its `@`.
+    attributes: Vec<str> = []
+    /// The declaration as written, without its doc and attributes, and without the bodies of functions. The fields, variants and
+    /// functions between its braces are there, with their docs left out.
+    code: str
+    doc: str = ""
+    members: Vec<Member> = []
+    /// Not `pub`. It is only here if its package shows what is private.
+    is_private: bool = false
+    /// Made by `@derive`, so it is nowhere in the source: `line` is that of the type.
+    is_derived: bool = false
+    /// Which of `Project.packages`.
+    package: u64
+    /// Relative to the root of the project.
+    file: str
+    /// From 1. 0 if it is not known.
+    line: u64 = 0
+}
+
+/// The last part of its name, or all parts after the namespace: `Router`, and `Router.get` of a method.
+pub fn Item.short(item: Item) -> view str { if item.space.is_empty() { item.name } else { item.name[item.space.len() + 1..] } }
+
+/// The comment above a `namespace` line: what a file is about.
+pub struct FileDoc {
+    space: str
+    file: str
+    doc: str
+}
+
+pub struct Package {
+    name: str
+    /// Relative to the root of the project, "" if it is the root.
+    dir: str
+    /// The comment above `Package` in package.blood.
+    doc: str = ""
+    version: str = ""
+    /// The text of its README.md. That of a package at the root is in `Project.readme`.
+    readme: str = ""
+    /// It has a `main`.
+    is_app: bool = false
+    shows_private: bool = false
+}
+
+/// A `.blood` file of one of the packages, without those that only hold tests.
+pub struct Source {
+    path: str
+    text: str
+    package: u64
+}
+
+/// A Markdown file of `docs/`.
+pub struct Guide {
+    /// Relative to `docs/`, without `.md`: `start`, `advanced/links`.
+    path: str
+    title: str
+    /// `description` of its front matter.
+    summary: str = ""
+    /// `order` of its front matter: guides without one come last, by name.
+    order: u64 = 1_000_000
+    /// Without the front matter.
+    text: str
+    /// Relative to the root of the project.
+    file: str
+}
+
+/// A folder or a file of `examples/`.
+pub struct Example {
+    name: str
+    /// Its README.md, or else the comment at the top of its first file.
+    text: str = ""
+    /// `path` is relative to the root of the project, and `package` means nothing.
+    files: Vec<Source> = []
+}
+
+/// Where the sources are on the web. All empty if that is not known.
+pub struct Repository {
+    /// `https://github.com/ryuzcorp/bxum`
+    url: str = ""
+    commit: str = ""
+}
+
+pub struct Project {
+    /// The absolute path.
+    root: str
+    title: str
+    version: str = ""
+    readme: str = ""
+    packages: Vec<Package> = []
+    file_docs: Vec<FileDoc> = []
+    sources: Vec<Source> = []
+    guides: Vec<Guide> = []
+    examples: Vec<Example> = []
+    repository: Repository = Repository {}
+    /// By name. Empty until `read_items`.
+    items: Vec<Item> = []
+}
+
+@derive(Copy, Eq)
+pub enum Visibility { Auto, All, Public }
+
+/// Why there is no site. `message` is for the user, and may have several lines.
+pub struct Refusal { message: str }
+
+/// A heading on a page, for "On this page".
+pub struct Heading {
+    level: u64
+    id: str
+    /// Plain text.
+    text: str
+}
+
+pub struct Crumb {
+    text: str
+    /// From the root of the site. "" for the page itself.
+    href: str
+}
+
+/// A page before its frame.
+pub struct Page {
+    /// From the root of the site: `api/bxum/struct.Router.html`.
+    path: str
+    title: str
+    /// Plain text, for `<meta name="description">`, the search and llms.txt.
+    summary: str = ""
+    crumbs: Vec<Crumb> = []
+    headings: Vec<Heading> = []
+    /// The HTML inside `<main>`, after the crumbs.
+    body: str
+    /// The same for agents, as Markdown. "" if it has none.
+    markdown: str = ""
+}

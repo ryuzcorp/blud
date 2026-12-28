@@ -1,0 +1,11 @@
+/// `blud build PROJECT`: writes the documentation of a Blood library or app as a static site.
+Package {
+    name: "blud"
+    src: "src"
+    entry: "blud.main"
+    caps: [.Fs, .Process, .Stdio, .Env, .Clock, .Scheduler]
+    deps: [
+        Dep { name: "md", source: .Blood, caps: [] },
+        Dep { name: "syntax", source: .Blood, caps: [] },
+    ]
+}

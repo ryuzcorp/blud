@@ -1,0 +1,228 @@
+/// The page of an item: its declaration, what is said about it, and what belongs to it.
+namespace blud
+
+/// Of all attributes, those that say something to who uses an item.
+priv const SHOWN_ATTRIBUTES: [str; 6] = ["derive", "deriver", "deprecated", "must_use", "sealed", "target"]
+
+priv fn item_page(site: Site, item: Item) -> Page {
+    let project = site_project(site)
+    let path = item_path(item)
+    let at = site.places.lookup(item.name) ?? 0
+    let headings: Vec<Heading> = []
+    let out: Vec<u8> = Vec.with_capacity(4096)
+    out.push_str("<h1 class=\"title\"><span class=\"kind kind-${item.kind.word()}\">${item.kind.word()}</span> <span class=\"name\">${escaped(item.short())}</span>")
+    write_marks(item, mut out)
+    out.push_str("</h1>\n<p class=\"meta\"><span>${escaped(item.name)}</span>")
+    write_source_link(item, path, mut out)
+    out.push_str("</p>\n")
+    write_declaration(site, item, path, mut out)
+    if !item.doc.is_empty() {
+        out.push_str("<div class=\"prose\">\n")
+        write_prose(site, item.doc, TextPlace { page: path.clone(), space: item.space.clone(), file: item.file.clone(), prefix: "doc.", shift: 1 }, mut headings, mut out)
+        out.push_str("</div>\n")
+    }
+    write_members(site, item, path, mut headings, mut out)
+
+    let methods: Vec<u64> = []
+    let functions: Vec<u64> = []
+    let constants: Vec<u64> = []
+    for part in site.parts[at] {
+        let owned = project.items[part]
+        if owned.kind is .Const { constants.push(part) } else if is_method(owned) { methods.push(part) } else { functions.push(part) }
+    }
+    write_parts(site, "Functions", "functions", functions, path, mut headings, mut out)
+    write_parts(site, "Methods", "methods", methods, path, mut headings, mut out)
+    write_parts(site, "Constants", "constants", constants, path, mut headings, mut out)
+    write_impls(site, item, at, path, mut headings, mut out)
+    Page {
+        path,
+        title: item.name.clone(),
+        summary: site.summaries[at].clone(),
+        crumbs: [Crumb { text: space_title(item.space), href: space_page(item.space) }, Crumb { text: item.short().to_owned(), href: "" }],
+        headings,
+        body: std.text.from_utf8_lossy(out),
+        markdown: item_markdown(site, item, at),
+    }
+}
+
+priv fn write_marks(item: Item, mut out: Vec<u8>) {
+    if item.is_private { out.push_str(" <span class=\"mark\">private</span>") }
+    if item.is_derived { out.push_str(" <span class=\"mark\">derived</span>") }
+}
+
+priv fn write_source_link(item: Item, page: str, mut out: Vec<u8>) {
+    if item.line == 0 { return }
+    out.push_str(" <a class=\"source\" href=\"")
+    write_href(page, source_path(item.file), mut out)
+    out.push_str("#L${item.line}\">source</a>")
+}
+
+/// The attributes that are shown, each on its line, and the code.
+priv fn declaration(item: Item) -> str {
+    let out: Vec<u8> = []
+    for attribute in item.attributes {
+        let name = attribute.trim_matches("@")
+        if SHOWN_ATTRIBUTES.any({ shown => name == shown || name.starts_with("${shown}(") }) {
+            out.push_str(attribute)
+            out.push('\n')
+        }
+    }
+    out.push_str(item.code)
+    std.text.from_utf8_lossy(out)
+}
+
+priv fn write_declaration(site: Site, item: Item, page: str, mut out: Vec<u8>) {
+    out.push_str("<pre class=\"code decl\"><code>")
+    write_linked_code(site, declaration(item), CodePlace { page: page.clone(), space: item.space.clone(), own: item_href(site, item), is_enum: item.kind is .Enum }, mut out)
+    out.push_str("</code></pre>\n")
+}
+
+/// `<section class="members">` and its heading.
+priv fn open_section(title: str, id: str, mut headings: Vec<Heading>, mut out: Vec<u8>) {
+    out.push_str("<section class=\"members\"><h2 id=\"${id}\">${title}</h2>\n")
+    headings.push(Heading { level: 2, id: id.clone(), text: title.clone() })
+}
+
+/// The fields, variants or functions that have a doc. The others are in the declaration, which says all that there is.
+priv fn write_members(site: Site, item: Item, page: str, mut headings: Vec<Heading>, mut out: Vec<u8>) {
+    if !item.members.any({ member => !member.doc.is_empty() }) { return }
+    let title = match item.kind {
+        .Struct => "Fields",
+        .Enum => "Variants",
+        _ => "Required functions",
+    }
+    open_section(title, title.lower().replace(" ", "-"), mut headings, mut out)
+    out.push_str("<dl class=\"items fields\">\n")
+    for member in item.members {
+        if member.doc.is_empty() { continue }
+        let id = member_id(item, member)
+        out.push_str("<div id=\"${escaped(id)}\"><dt><code>")
+        write_linked_code(site, member.code.strip_prefix("pub ") ?? member.code.clone(), CodePlace { page: page.clone(), space: item.space.clone(), own: page.clone() }, mut out)
+        out.push_str("</code>")
+        if member.is_private { out.push_str(" <span class=\"mark\">private</span>") }
+        out.push_str("</dt><dd class=\"prose\">")
+        let inner: Vec<Heading> = []
+        write_prose(site, member.doc, TextPlace { page: page.clone(), space: item.space.clone(), file: item.file.clone(), prefix: "${id}.", shift: 3 }, mut inner, mut out)
+        out.push_str("</dd></div>\n")
+    }
+    out.push_str("</dl></section>\n")
+}
+
+priv fn write_parts(site: Site, title: str, id: str, places: [u64], page: str, mut headings: Vec<Heading>, mut out: Vec<u8>) {
+    if places.is_empty() { return }
+    open_section(title, id, mut headings, mut out)
+    for at in places {
+        let part = site.project.items[at]
+        let name = part_id(part)
+        out.push_str("<section class=\"member\" id=\"${escaped(name)}\"><h3><a class=\"anchor\" href=\"#${escaped(name)}\">${escaped(name)}</a>")
+        write_marks(part, mut out)
+        write_source_link(part, page, mut out)
+        out.push_str("</h3>\n")
+        headings.push(Heading { level: 3, id: name.clone(), text: name.clone() })
+        write_declaration(site, part, page, mut out)
+        if !part.doc.is_empty() {
+            out.push_str("<div class=\"prose\">\n")
+            let inner: Vec<Heading> = []
+            write_prose(site, part.doc, TextPlace { page: page.clone(), space: part.space.clone(), file: part.file.clone(), prefix: "${name}.", shift: 3 }, mut inner, mut out)
+            out.push_str("</div>\n")
+        }
+        out.push_str("</section>\n")
+    }
+    out.push_str("</section>\n")
+}
+
+/// Whether it is called on a value: `fn Router.get(mut r: Router, ..)`.
+priv fn is_method(item: Item) -> bool {
+    let bytes: [u8] = item.code
+    let depth: u64 = 0
+    let start = bytes.len
+    for at in 0..bytes.len {
+        match bytes[at] {
+            '<' => depth += 1,
+            '>' => if depth > 0 && at > 0 && bytes[at - 1] != '-' { depth -= 1 },
+            '(' => if depth == 0 {
+                start = at + 1
+                break
+            },
+            _ => (),
+        }
+    }
+    let first = item.code[start..].trim_start()
+    if (try first.find(":")) is .Ok(colon) {
+        let named = first[colon + 1..].trim_start()
+        let type_text = named.strip_prefix("view ") ?? named
+        let type_end = type_text.find_byte_from(0, { c => !is_name_byte(c) && c != '.' }) ?? type_text.len()
+        let name = type_text[..type_end].clone()
+        return name == "Self" || name == item.owner || item.owner.ends_with(".${name}")
+    }
+    false
+}
+
+/// Of a type or trait those that are written by hand, each with its doc, and then the derived ones in one line.
+priv fn write_impls(site: Site, item: Item, at: u64, page: str, mut headings: Vec<Heading>, mut out: Vec<u8>) {
+    if site.impls[at].is_empty() { return }
+    let (title, id) = match item.kind {
+        .Trait => ("Implemented by", "implemented-by"),
+        .Service => ("Layers", "layers"),
+        _ => ("Implements", "implements"),
+    }
+    open_section(title, id, mut headings, mut out)
+    out.push_str("<ul class=\"items impls\">\n")
+    for place in site.impls[at] {
+        let part = site.project.items[place]
+        if part.is_derived { continue }
+        out.push_str("<li><div><code>")
+        let own = if part.kind is .Impl { page.clone() } else { "" }
+        write_linked_code(site, if part.kind is .Impl { header_of(part.code) } else { part.code.clone() }, CodePlace { page: page.clone(), space: part.space.clone(), own }, mut out)
+        out.push_str("</code>")
+        write_source_link(part, page, mut out)
+        out.push_str("</div>")
+        if !part.doc.is_empty() {
+            out.push_str("<div class=\"prose\">")
+            let inner: Vec<Heading> = []
+            write_prose(site, part.doc, TextPlace { page: page.clone(), space: part.space.clone(), file: part.file.clone(), prefix: "impl-${place}.", shift: 3 }, mut inner, mut out)
+            out.push_str("</div>")
+        }
+        out.push_str("</li>\n")
+    }
+    let is_first = true
+    for place in site.impls[at] {
+        let part = site.project.items[place]
+        if !part.is_derived { continue }
+        out.push_str(if is_first { "<li>Derived: " } else { ", " })
+        is_first = false
+        let name = if item.kind is .Trait { part.target.clone() } else { part.trait_name.clone() }
+        write_name(name, find_page(site, type_name(name), part.space), TextPlace { page: page.clone() }, Writer {}, mut out)
+    }
+    if !is_first { out.push_str("</li>\n") }
+    out.push_str("</ul></section>\n")
+}
+
+/// `impl Area for Circle` without the functions.
+priv fn header_of(code: str) -> str { code[..code.find("{") ?? code.len()].trim_end() }
+
+priv fn item_markdown(site: Site, item: Item, at: u64) -> str {
+    let out: Vec<u8> = Vec.with_capacity(2048)
+    let place = TextPlace { page: item_path(item), space: item.space.clone() }
+    out.push_str("# ${item.kind.word()} ${item.name}\n\n")
+    write_item_markdown(site, item, place, mut out)
+    for member in item.members {
+        if member.doc.is_empty() { continue }
+        out.push_str("## ${member.name}\n\n```blood\n${member.code}\n```\n\n")
+        write_markdown(site, member.doc, place, mut out)
+    }
+    for part in site.parts[at] {
+        out.push_str("## ${part_id(site.project.items[part])}\n\n")
+        write_item_markdown(site, site.project.items[part], place, mut out)
+    }
+    if !site.impls[at].is_empty() {
+        out.push_str("## Implementations\n\n")
+        for part in site.impls[at] { out.push_str("- `${header_of(site.project.items[part].code)}`\n") }
+    }
+    std.text.from_utf8_lossy(out)
+}
+
+priv fn write_item_markdown(site: Site, item: Item, place: TextPlace, mut out: Vec<u8>) {
+    out.push_str("```blood\n${declaration(item)}\n```\n\n")
+    if !item.doc.is_empty() { write_markdown(site, item.doc, place, mut out) }
+}

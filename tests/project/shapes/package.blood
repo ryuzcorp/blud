@@ -1,0 +1,8 @@
+/// `shapes`: circles & <squares>.
+Package {
+    name: "shapes"
+    version: "1.2.3"
+    src: "src"
+    caps: []
+    deps: []
+}

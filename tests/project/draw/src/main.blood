@@ -1,0 +1,13 @@
+/// Draws a circle on the terminal.
+namespace draw
+
+/// What to draw.
+priv struct Plan { circle: shapes.Circle, priv times: u64 = 1 }
+
+priv fn line(plan: Plan) -> str { "o ${plan.circle.radius} ${plan.times}" }
+
+/// The program.
+pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let plan = Plan { circle: shapes.Circle.new(2.0) }
+    std.sys.Stdio.write_out("${line(plan)}\n")?
+}

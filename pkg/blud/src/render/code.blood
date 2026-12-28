@@ -1,0 +1,176 @@
+/// Code in color, and with links from the names in it.
+namespace blud
+
+/// Neighbors of the same class share one element, and what has no class is bare text.
+priv fn token_class(tone: syntax.Tone) -> str {
+    match tone {
+        .Keyword => "k",
+        .StringLit => "s",
+        .Comment => "c",
+        .Number => "n",
+        .Type => "t",
+        .Function => "f",
+        .Constant => "m",
+        _ => "",
+    }
+}
+
+/// A part of a line that is a link, to a page from the root of the site.
+priv struct CodeLink {
+    start: u64
+    end: u64
+    to: str
+}
+
+/// Where code stands, for the links in it.
+pub struct CodePlace {
+    page: str
+    space: str
+    /// What the code declares: a link to it would lead back to itself.
+    own: str
+    /// The code is an enum, whose variants may be called like a type of the project without being that type.
+    is_enum: bool = false
+}
+
+/// Code with its `<pre>`. `lang` is a name as after ``` in Markdown.
+priv fn write_code_block(text: str, lang: str, mut out: Vec<u8>) {
+    out.push_str("<pre class=\"code\"")
+    if !lang.is_empty() { out.push_str(" data-lang=\"${escaped(lang)}\"") }
+    out.push_str("><code>")
+    let lexer = syntax.start(lang)
+    let spans: Vec<syntax.Span> = []
+    let trimmed = text.trim_end()
+    for line in trimmed.lines_views() {
+        syntax.lex_line(mut lexer, line, mut spans)
+        write_line(line, spans, [], "", mut out)
+        out.push('\n')
+    }
+    out.push_str("</code></pre>\n")
+}
+
+/// Declarations, with links from the types in them.
+priv fn write_linked_code(site: Site, code: str, place: CodePlace, mut out: Vec<u8>) {
+    let lexer = syntax.start("blood")
+    let spans: Vec<syntax.Span> = []
+    let is_first = true
+    let trimmed = code.trim_end()
+    for line in trimmed.lines_views() {
+        if !is_first { out.push('\n') }
+        is_first = false
+        syntax.lex_line(mut lexer, line, mut spans)
+        write_line(line, spans, links_in(site, line, spans, place), place.page, mut out)
+    }
+}
+
+priv fn write_line(line: str, spans: [syntax.Span], links: [CodeLink], page: str, mut out: Vec<u8>) {
+    let bytes: [u8] = line
+    let class = ""
+    let next: u64 = 0
+    // A link may reach over several spans: what it has written is left out of them.
+    let done: u64 = 0
+    for span in spans {
+        while next < links.len && links[next].start < span.end {
+            let link = links[next]
+            next += 1
+            write_token(bytes[std.num.max(done, span.start)..link.start], token_class(span.tone), mut class, mut out)
+            if !class.is_empty() { out.push_str("</span>") }
+            class = ""
+            out.push_str("<a class=\"t\" href=\"")
+            write_href(page, link.to, mut out)
+            out.push_str("\">")
+            escape_bytes(bytes[link.start..link.end], mut out)
+            out.push_str("</a>")
+            done = link.end
+        }
+        if done < span.end { write_token(bytes[std.num.max(done, span.start)..span.end], token_class(span.tone), mut class, mut out) }
+    }
+    if !class.is_empty() { out.push_str("</span>") }
+}
+
+/// `open` is the class of the element that is open.
+priv fn write_token(text: [u8], class: str, mut open: str, mut out: Vec<u8>) {
+    if text.is_empty() { return }
+    if class != open {
+        if !open.is_empty() { out.push_str("</span>") }
+        if !class.is_empty() {
+            out.push_str("<span class=\"")
+            out.push_str(class)
+            out.push_str("\">")
+        }
+        open = class.clone()
+    }
+    escape_bytes(text, mut out)
+}
+
+priv fn is_name_byte(byte: u8) -> bool {
+    (byte >= 'a' && byte <= 'z') || (byte >= 'A' && byte <= 'Z') || (byte >= '0' && byte <= '9') || byte == '_' || byte >= 128
+}
+
+/// Only names that can be no parameter or field are looked up: with a capital or a dot in them.
+priv fn links_in(site: Site, line: str, spans: [syntax.Span], place: CodePlace) -> Vec<CodeLink> {
+    let bytes: [u8] = line
+    let links: Vec<CodeLink> = []
+    let span: u64 = 0
+    let at: u64 = 0
+    // Within the brackets of a variant are types again.
+    let depth: u64 = if place.is_enum && line.starts_with("    ") { 0 } else { 1 }
+    while at < bytes.len {
+        while span < spans.len && spans[span].end <= at { span += 1 }
+        if span < spans.len && (spans[span].tone is .StringLit || spans[span].tone is .Comment) {
+            at = spans[span].end
+            continue
+        }
+        if !is_name_byte(bytes[at]) {
+            if bytes[at] == '(' || bytes[at] == '{' { depth += 1 }
+            if (bytes[at] == ')' || bytes[at] == '}') && depth > 0 { depth -= 1 }
+            at += 1
+            continue
+        }
+        let start = at
+        let is_candidate = false
+        while at < bytes.len && (is_name_byte(bytes[at]) || (bytes[at] == '.' && at + 1 < bytes.len && is_name_byte(bytes[at + 1]))) {
+            if bytes[at] == '.' || (bytes[at] >= 'A' && bytes[at] <= 'Z') { is_candidate = true }
+            at += 1
+        }
+        // The rest of a call on a value or literal: `.Name`.
+        if !is_candidate || depth == 0 || (start > 0 && bytes[start - 1] == '.') || (bytes[start] >= '0' && bytes[start] <= '9') { continue }
+        let to = find_page(site, line[start..at], place.space)
+        if !to.is_empty() && to != place.own && to != place.page { links.push(CodeLink { start, end: at, to }) }
+    }
+    links
+}
+
+/// A source file, with a number on every line that CSS counts.
+priv fn source_page(site: Site, source: Source) -> Page {
+    let out: Vec<u8> = Vec.with_capacity(source.text.len() * 4)
+    let path = source_path(source.path)
+    out.push_str("<h1 class=\"title\"><span class=\"name\">${escaped(std.path.file_name(source.path) ?? source.path.clone())}</span></h1>\n")
+    out.push_str("<p class=\"meta\"><span>${escaped(source.path)}</span>")
+    let repository = site.project.repository
+    if !repository.url.is_empty() {
+        out.push_str("<a href=\"")
+        escape_html(file_url(repository, source.path), mut out)
+        out.push_str("\">In the repository</a>")
+    }
+    out.push_str("</p>\n<div class=\"source\"><pre class=\"code\"><code>")
+    let lexer = syntax.start("blood")
+    let spans: Vec<syntax.Span> = []
+    let number: u64 = 0
+    for line in source.text.lines_views() {
+        number += 1
+        out.push_str("<span class=\"line\" id=\"L")
+        out.push_u64(number)
+        out.push_str("\">")
+        syntax.lex_line(mut lexer, line, mut spans)
+        write_line(line, spans, [], path, mut out)
+        out.push_str("</span>\n")
+    }
+    out.push_str("</code></pre></div>\n")
+    Page { path, title: source.path.clone(), body: std.text.from_utf8_lossy(out) }
+}
+
+/// A file or folder on the web, at the commit that the site is of.
+priv fn file_url(repository: Repository, path: str) -> str {
+    let name = std.path.file_name(path) ?? path.clone()
+    "${repository.url}/${if name.contains(".") { "blob" } else { "tree" }}/${repository.commit}/${path}"
+}

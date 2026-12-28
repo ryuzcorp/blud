@@ -1,0 +1,170 @@
+/// The pages that are not of the API: the start page, the guides and the examples.
+namespace blud
+
+/// Whether the first line that is not empty is a heading of the first level, or the start of HTML that has one.
+priv fn has_title(text: str) -> bool {
+    let start = text.trim()
+    if start.starts_with("# ") { return true }
+    // READMEs that center their title write it as HTML, near the top.
+    start.starts_with("<") && start.contains("<h1")
+}
+
+/// The README, or else what the packages say of themselves, and then the packages.
+priv fn home_page(site: Site) -> Page {
+    let project = site_project(site)
+    let headings: Vec<Heading> = []
+    let body: Vec<u8> = []
+    let markdown: Vec<u8> = []
+    if !has_title(project.readme) {
+        body.push_str("<h1 class=\"title\">${escaped(project.title)}</h1>\n")
+        markdown.push_str("# ${project.title}\n\n")
+    }
+    let summary = home_summary(project)
+    if !project.readme.is_empty() {
+        body.push_str("<div class=\"prose\">\n")
+        write_prose(site, project.readme, TextPlace { page: "index.html", space: project.title.clone(), file: "README.md" }, mut headings, mut body)
+        body.push_str("</div>\n")
+        markdown.push_str(project.readme)
+        markdown.push_str("\n\n")
+    } else if project.packages.len() == 1 {
+        body.push_str("<div class=\"prose\">\n")
+        write_prose(site, project.packages[0].doc, TextPlace { page: "index.html", space: project.title.clone(), shift: 1 }, mut headings, mut body)
+        body.push_str("</div>\n")
+        markdown.push_str(project.packages[0].doc)
+        markdown.push_str("\n\n")
+    }
+    let spaces = site_namespaces(site)
+    if !spaces.is_empty() {
+        let title = if project.packages.len() > 1 { "Packages" } else { "Reference" }
+        headings.push(Heading { level: 2, id: "reference", text: title.clone() })
+        body.push_str("<section class=\"packages\"><h2 id=\"reference\">$title</h2>\n<div class=\"cards\">\n")
+        markdown.push_str("## $title\n\n")
+        for name in spaces {
+            // A package's inner namespaces are on the page of the package.
+            if project.packages.len() > 1 && !project.packages.any({ p => p.name == name }) { continue }
+            let about = namespace_summary(project, name)
+            body.push_str("<a class=\"card\" href=\"${space_page(name)}\"><strong>${escaped(name)}</strong>")
+            if !about.is_empty() { body.push_str("<span>${escaped(about)}</span>") }
+            body.push_str("</a>\n")
+            markdown.push_str("- [$name](${markdown_path(space_page(name))})${if about.is_empty() { "" } else { ": $about" }}\n")
+        }
+        body.push_str("</div></section>\n")
+    }
+    Page {
+        path: "index.html",
+        title: project.title.clone(),
+        summary: summary,
+        headings: headings,
+        body: std.text.from_utf8_lossy(body),
+        markdown: std.text.from_utf8_lossy(markdown),
+    }
+}
+
+/// One sentence on the whole project.
+priv fn home_summary(project: Project) -> str {
+    for package in project.packages { if package.name == project.title && !package.doc.is_empty() { return summary_of(package.doc) } }
+    if !project.readme.is_empty() { return summary_of(project.readme) }
+    if project.packages.len() == 1 { summary_of(project.packages[0].doc) } else { "" }
+}
+
+priv fn namespace_summary(project: Project, name: str) -> str {
+    for package in project.packages { if package.name == name && !package.doc.is_empty() { return summary_of(package.doc) } }
+    for file in project.file_docs { if file.space == name && !file.doc.is_empty() { return summary_of(file.doc) } }
+    ""
+}
+
+priv fn guide_page(site: Site, at: u64) -> Page {
+    let project = site_project(site)
+    let guide = project.guides[at]
+    let path = "guide/${guide.path}.html"
+    let up = "../".repeat(guide.path.split("/").len())
+    let headings: Vec<Heading> = []
+    let body: Vec<u8> = []
+    body.push_str("<h1 class=\"title\">${escaped(guide.title)}</h1>\n")
+    if !guide.summary.is_empty() { body.push_str("<p class=\"lead\">${escaped(guide.summary)}</p>\n") }
+    body.push_str("<div class=\"prose\">\n")
+    write_prose(site, guide.text, TextPlace { page: path.clone(), space: project.title.clone(), file: guide.file.clone() }, mut headings, mut body)
+    body.push_str("</div>\n")
+    if project.guides.len() > 1 {
+        body.push_str("<nav class=\"pager\" aria-label=\"Guides\">")
+        if at > 0 && project.guides.get_view(at - 1) is .Some(other) { body.push_str("<a rel=\"prev\" href=\"${up}guide/${escaped(other.path)}.html\">${escaped(other.title)}</a>") }
+        if project.guides.get_view(at + 1) is .Some(other) { body.push_str("<a rel=\"next\" href=\"${up}guide/${escaped(other.path)}.html\">${escaped(other.title)}</a>") }
+        body.push_str("</nav>\n")
+    }
+    Page {
+        path: path,
+        title: guide.title.clone(),
+        summary: if guide.summary.is_empty() { summary_of(guide.text) } else { guide.summary.clone() },
+        crumbs: [Crumb { text: "Guides", href: "guide/${project.guides[0].path}.html" }, Crumb { text: guide.title.clone(), href: "" }],
+        headings: headings,
+        body: std.text.from_utf8_lossy(body),
+        markdown: "# ${guide.title}\n\n${guide.text}",
+    }
+}
+
+/// All examples with a line on each.
+priv fn examples_page(site: Site) -> Page {
+    let project = site_project(site)
+    let body: Vec<u8> = []
+    let markdown: Vec<u8> = []
+    body.push_str("<h1 class=\"title\">Examples</h1>\n<dl class=\"items\">\n")
+    markdown.push_str("# Examples\n\n")
+    for example in project.examples {
+        let about = example_summary(example)
+        body.push_str("<div><dt><a href=\"${escaped(example.name)}.html\">${escaped(example.name)}</a></dt><dd>${escaped(about)}</dd></div>\n")
+        markdown.push_str("- [${example.name}](${example.name}.md)${if about.is_empty() { "" } else { ": $about" }}\n")
+    }
+    body.push_str("</dl>\n")
+    Page {
+        path: "examples/index.html",
+        title: "Examples",
+        summary: "The examples of ${project.title}.",
+        crumbs: [Crumb { text: "Examples", href: "" }],
+        body: std.text.from_utf8_lossy(body),
+        markdown: std.text.from_utf8_lossy(markdown),
+    }
+}
+
+priv fn example_summary(example: Example) -> str { summary_of(example.text) }
+
+priv fn example_page(site: Site, example: Example) -> Page {
+    let path = "examples/${example.name}.html"
+    let folder = "examples/${example.name}/"
+    let headings: Vec<Heading> = []
+    let body: Vec<u8> = []
+    let markdown: Vec<u8> = []
+    if !has_title(example.text) {
+        body.push_str("<h1 class=\"title\">${escaped(example.name)}</h1>\n")
+        markdown.push_str("# ${example.name}\n\n")
+    }
+    body.push_str("<div class=\"prose\">\n")
+    write_prose(site, example.text, TextPlace { page: path.clone(), space: site_project(site).title.clone(), file: "${folder}README.md" }, mut headings, mut body)
+    body.push_str("</div>\n")
+    markdown.push_str(example.text)
+    markdown.push_str("\n\n")
+    let repository = site_project(site).repository
+    for i in 0..example.files.len() {
+        let file = example.files[i]
+        // `src/main.blood` of its folder, and just the name of an example that is a file.
+        let name = if file.path.starts_with(folder) { file.path[folder.len()..].clone() } else { std.path.file_name(file.path) ?? file.path.clone() }
+        let id = "file-${i + 1}"
+        headings.push(Heading { level: 2, id: id.clone(), text: name.clone() })
+        body.push_str("<section class=\"file\"><h2 id=\"$id\"><a class=\"anchor\" href=\"#$id\">${escaped(name)}</a>")
+        if !repository.commit.is_empty() {
+            body.push_str(" <a class=\"source\" href=\"${escaped(file_url(repository, file.path))}\">source</a>")
+        }
+        body.push_str("</h2>\n")
+        write_code_block(file.text, "blood", mut body)
+        body.push_str("</section>\n")
+        markdown.push_str("## $name\n\n```blood\n${file.text.trim()}\n```\n\n")
+    }
+    Page {
+        path: path,
+        title: example.name.clone(),
+        summary: example_summary(example),
+        crumbs: [Crumb { text: "Examples", href: "examples/index.html" }, Crumb { text: example.name.clone(), href: "" }],
+        headings: headings,
+        body: std.text.from_utf8_lossy(body),
+        markdown: std.text.from_utf8_lossy(markdown),
+    }
+}

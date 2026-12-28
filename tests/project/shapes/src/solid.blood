@@ -1,0 +1,8 @@
+/// Shapes with a volume.
+namespace shapes.solid
+
+/// Six [[shapes.Circle]]s would not make one.
+pub struct Cube { pub side: f64 }
+
+/// Of a cube.
+pub fn Cube.volume(c: Cube) -> f64 { c.side * c.side * c.side }

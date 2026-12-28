@@ -1,0 +1,3 @@
+namespace shapes
+
+test "area" { assert Circle.new(1.0).area() > 3.0 }

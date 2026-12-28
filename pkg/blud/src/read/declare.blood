@@ -1,0 +1,242 @@
+/// Takes a declaration apart. The compiler has accepted it, so this only has to find its parts, not mistakes.
+namespace blud
+
+/// A longer list is cut.
+priv const MOST_LINES: u64 = 12
+/// How many letters of a declaration fit in a line of a page.
+priv const WIDTH: u64 = 92
+
+/// The item that `text` declares: a `namespace` line and the declaration, as the compiler gives them. `.None` for a test.
+priv fn read_declaration(name: str, text: str, shows_private: bool) -> Option<Item> {
+    let bytes: [u8] = text
+    let start: u64 = 0
+    let space = ""
+    if text.starts_with("namespace ") {
+        start = skip_name(bytes, "namespace ".len())
+        space = plain_name(text["namespace ".len()..start].clone())
+        if start < bytes.len && bytes[start] == ';' { start += 1 }
+    }
+    let above = read_above(text, start)
+    start = above.end
+    let at = start
+    let is_public = false
+    let is_derived = text[at..].starts_with("@derive impl ")
+    if is_derived { at += "@derive ".len() }
+    let kind: Option<Kind> = .None
+    while kind is .None {
+        let end = skip_name(bytes, at)
+        match text[at..end] {
+            // Or something that is newer than blud.
+            "test" | "" => return .None,
+            "pub" => is_public = true,
+            "struct" => kind = .Some(.Struct),
+            "enum" => kind = .Some(.Enum),
+            "trait" => kind = .Some(.Trait),
+            "service" => kind = .Some(.Service),
+            "layer" => kind = .Some(.Layer),
+            "bundle" => kind = .Some(.Bundle),
+            "type" => kind = .Some(.Type),
+            "fn" => kind = .Some(.Fn),
+            "const" => kind = .Some(.Const),
+            "impl" => kind = .Some(.Impl),
+            // `priv`, `linear`, `shareable`, `extern`.
+            _ => (),
+        }
+        at = skip_spaces(bytes, end)
+    }
+    let kind = kind ?? return .None
+    let item = Item { name: plain_name(name), space, kind, attributes: above.attributes, code: "", doc: above.doc, is_private: !is_public && !(kind is .Impl), is_derived, package: 0, file: "" }
+    if kind is .Type | .Const | .Bundle {
+        item.code = without_end(text[start..])
+        if item.code.split_views("\n").len() > MOST_LINES { item.code = "${item.code[..item.code.find("=") ?? 0].trim_end()} = .." }
+        return .Some(item)
+    }
+    let body = signature_end(bytes, at)
+    item.code = without_end(text[start..body])
+    match kind {
+        .Fn => item.code = wrapped(item.code, at - start),
+        .Impl => {
+            let head = text[at..body].trim()
+            // `impl<T> Area for Circle<T>`
+            if head.starts_with("<") { head = head[angle_end(head, 0)..].trim() }
+            let middle = head.find(" for ") ?? 0
+            item.trait_name = plain_name(without_end(head[..middle]))
+            item.target = plain_name(without_end(head[if middle == 0 { 0 } else { middle + 5 }..]))
+            if is_derived { item.code = "impl ${item.trait_name} for ${item.target}" }
+        },
+        .Struct | .Enum | .Trait | .Service => {
+            let members = read_members(text, body)
+            let count = members.len()
+            item.members = [member.clone() for member in members if shows_private || !member.is_private]
+            item.code = "${item.code}${braces(item, count)}"
+        },
+        _ => (),
+    }
+    .Some(item)
+}
+
+/// `r#type` is how a keyword is written as a name.
+priv fn plain_name(written: str) -> str { if written.contains("r#") { written.replace("r#", "") } else { written.clone() } }
+
+priv fn without_end(text: str) -> str {
+    let trimmed = text.trim()
+    (trimmed.strip_suffix(";") ?? trimmed).trim_end()
+}
+
+/// A signature that is too wide for a page gets a line for each parameter. `name_at` is where the name of the function is.
+priv fn wrapped(code: str, name_at: u64) -> str {
+    if code.len() <= WIDTH || code.contains("\n") { return code.clone() }
+    let bytes: [u8] = code
+    let open = skip_name(bytes, name_at)
+    if open < bytes.len && bytes[open] == '<' { open = angle_end(code, open) }
+    if open >= bytes.len || bytes[open] != '(' { return code.clone() }
+    let close = close_of(bytes, open) - 1
+    let out: Vec<u8> = []
+    out.push_str(code[..open + 1])
+    let at = skip_spaces(bytes, open + 1)
+    while at < close {
+        let end = field_end(bytes[..close], at)
+        out.push_str("\n    ")
+        out.push_str(code[at..end].trim())
+        out.push(',')
+        at = skip_spaces(bytes, end + 1)
+    }
+    if bytes[open + 1] != ')' { out.push('\n') }
+    out.push_str(code[close..])
+    std.text.from_utf8_lossy(out)
+}
+
+/// Words that have braces of their own in a signature.
+priv fn is_clause(word: str) -> bool { word == "needs" || word == "fails" || word == "from" || word == "ensures" }
+
+/// Where the body of a declaration starts, at its `{`, or where it ends without one.
+priv fn signature_end(bytes: [u8], from: u64) -> u64 {
+    let at = from
+    let is_in_clause = false
+    while at < bytes.len {
+        match bytes[at] {
+            '{' => {
+                if !is_in_clause { return at }
+                at = close_of(bytes, at)
+                is_in_clause = false
+            },
+            '(' | '[' => at = close_of(bytes, at),
+            ';' | '}' => return at,
+            byte => {
+                let end = if is_name_byte(byte) && !(byte >= '0' && byte <= '9') { skip_name(bytes, at) } else { at }
+                if end > at && !(byte == 'r' && skip(bytes, at) > at + 1) {
+                    // Only right after the word: in `fails E {` the brace is that of the body.
+                    is_in_clause = is_clause(std.text.from_utf8_lossy(bytes[at..end]))
+                    at = end
+                } else { at = skip(bytes, at) }
+            },
+        }
+    }
+    bytes.len
+}
+
+/// After the `>` that closes the `<` there.
+priv fn angle_end(text: str, start: u64) -> u64 {
+    let bytes: [u8] = text
+    let depth: u64 = 0
+    let at = start
+    while at < bytes.len {
+        if bytes[at] == '<' { depth += 1 } else if bytes[at] == '>' && at > 0 && bytes[at - 1] != '-' && bytes[at - 1] != '=' {
+            depth -= 1
+            if depth == 0 { return at + 1 }
+        }
+        at = skip(bytes, at)
+    }
+    bytes.len
+}
+
+/// Those between the braces that open at `open`.
+priv fn read_members(text: str, open: u64) -> Vec<Member> {
+    let bytes: [u8] = text
+    let members: Vec<Member> = []
+    let at = open + 1
+    while at < bytes.len {
+        let above = read_above(text, at)
+        at = above.end
+        if at >= bytes.len || bytes[at] == '}' { break }
+        if bytes[at] == ',' || bytes[at] == ';' {
+            at += 1
+            continue
+        }
+        let start = at
+        let name_at = at
+        let is_private = false
+        let is_function = false
+        while true {
+            let end = skip_name(bytes, name_at)
+            let word = text[name_at..end]
+            if word != "pub" && word != "priv" && word != "fn" { break }
+            if word == "priv" { is_private = true }
+            if word == "fn" { is_function = true }
+            name_at = skip_spaces(bytes, end)
+        }
+        let end = if is_function { signature_end(bytes, name_at) } else { field_end(bytes, at) }
+        let name = plain_name(text[name_at..skip_name(bytes, name_at)].clone())
+        // A function may have a body here, which is its default.
+        at = if is_function && end < bytes.len && bytes[end] == '{' { close_of(bytes, end) } else { std.num.max(end, start + 1) }
+        if !name.is_empty() { 
+            let code = without_end(text[start..end])
+            members.push(Member { name, code: if is_function { wrapped(code, name_at - start) } else { code }, doc: above.doc, is_private })
+        }
+    }
+    members
+}
+
+/// Fields and variants end with a comma or with their line, if the next one does not go on with it.
+priv fn field_end(bytes: [u8], from: u64) -> u64 {
+    let at = from
+    let angles: u64 = 0
+    while at < bytes.len {
+        match bytes[at] {
+            '(' | '[' | '{' => {
+                at = close_of(bytes, at)
+                continue
+            },
+            '<' => angles += 1,
+            '>' => if angles > 0 && bytes[at - 1] != '-' && bytes[at - 1] != '=' { angles -= 1 },
+            ',' => if angles == 0 { return at },
+            '}' => return at,
+            '/' => if bytes[at..].starts_with(b"//") { return at },
+            '\n' => {
+                let next = skip_spaces(bytes, at)
+                if angles == 0 && (next == bytes.len || is_name_byte(bytes[next]) || bytes[next] == '@' || bytes[next] == '/' || bytes[next] == '}') { return at }
+            },
+            _ => (),
+        }
+        at = skip(bytes, at)
+    }
+    bytes.len
+}
+
+/// The members between their braces. `count` is how many there are with those that are not shown.
+priv fn braces(item: Item, count: u64) -> str {
+    if count == 0 { return " {}" }
+    let end = if item.kind is .Struct | .Enum { "," } else { ";" }
+    let out: Vec<u8> = []
+    out.push_str(" {\n")
+    // Names alone go next to each other: an enum may have a hundred.
+    let is_dense = item.members.len() > 6
+    let width: u64 = 0
+    let is_name = false
+    for member in item.members {
+        let was_name = is_name
+        is_name = is_dense && member.code == member.name
+        if is_name && was_name && width + member.code.len() < WIDTH - 6 { out.push(' ') } else {
+            if width > 0 { out.push('\n') }
+            out.push_str("    ")
+            width = 0
+        }
+        out.push_str(member.code)
+        out.push_str(end)
+        width += member.code.len() + 2
+    }
+    if width > 0 { out.push('\n') }
+    if item.members.len() < count { out.push_str(if item.kind is .Struct { "    // private fields\n" } else { "    // private parts\n" }) }
+    out.push('}')
+    std.text.from_utf8_lossy(out)
+}

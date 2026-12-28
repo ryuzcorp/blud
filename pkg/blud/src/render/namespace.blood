@@ -1,0 +1,128 @@
+/// The page of a namespace: what its package and files say, and lists of what is in it.
+namespace blud
+
+priv const LISTED: [(Kind, str); 9] = [(.Struct, "Structs"), (.Enum, "Enums"), (.Trait, "Traits"), (.Service, "Services"), (.Layer, "Layers"),
+    (.Bundle, "Bundles"), (.Type, "Types"), (.Fn, "Functions"), (.Const, "Constants")]
+
+priv fn namespace_page(site: Site, name: str) -> Page {
+    let project = site_project(site)
+    let path = space_page(name)
+    let headings: Vec<Heading> = []
+    let out: Vec<u8> = Vec.with_capacity(8192)
+    let markdown: Vec<u8> = []
+    let summary = ""
+    out.push_str("<h1 class=\"title\"><span class=\"name\">${escaped(space_title(name))}</span></h1>\n")
+    markdown.push_str("# ${space_title(name)}\n\n")
+    let has_readme = false
+    for package in project.packages {
+        if package.name != name { continue }
+        summary = summary_of(package.doc)
+        has_readme = !package.readme.is_empty()
+        let text = if has_readme { without_title(package.readme) } else { package.doc.clone() }
+        let file = std.path.join(package.dir, if has_readme { "README.md" } else { "package.blood" })
+        write_part(site, text, TextPlace { page: path.clone(), space: name.clone(), file, shift: if has_readme { 0 } else { 1 } }, mut headings, mut out, mut markdown)
+    }
+    let main = main_file(project, name)
+    if project.file_docs.get_view(main) is .Some(file) {
+        if summary.is_empty() { summary = summary_of(file.doc) }
+        write_part(site, file.doc, TextPlace { page: path.clone(), space: name.clone(), file: file.file.clone(), prefix: "doc.", shift: 1 }, mut headings, mut out, mut markdown)
+    }
+
+    let inner: Vec<Entry> = []
+    for space in site_namespaces(site) {
+        if space != name && parent_space(space) == name && !name.is_empty() { inner.push(Entry { kind: "", name: space.clone(), href: space_page(space), summary: namespace_summary(project, space) }) }
+    }
+    write_list("Namespaces", "namespaces", inner, path, mut headings, mut out, mut markdown)
+    let places = site.spaces.get_view(name) ?? return Page { path, title: name.clone(), body: "" }
+    for (kind, title) in LISTED {
+        let entries: Vec<Entry> = []
+        for at in places {
+            let item = project.items[at]
+            if item.kind == kind { entries.push(Entry { kind: if item.is_private { "private" } else { "" }, name: item.short().to_owned(), href: item_path(item), summary: site.summaries[at].clone() }) }
+        }
+        write_list(title, title.lower(), entries, path, mut headings, mut out, mut markdown)
+    }
+
+    for at in 0..project.file_docs.len() {
+        let file = project.file_docs[at]
+        if at == main || file.space != name || file.doc.is_empty() { continue }
+        let title = std.path.file_name(file.file) ?? file.file.clone()
+        let id = "file-${at}"
+        out.push_str("<section class=\"file\"><h2 id=\"${id}\"><a class=\"anchor\" href=\"#${id}\">${escaped(title)}</a> <a class=\"source\" href=\"")
+        write_href(path, source_path(file.file), mut out)
+        out.push_str("\">source</a></h2>\n")
+        headings.push(Heading { level: 2, id: id.clone(), text: title.clone() })
+        markdown.push_str("## ${title}\n\n")
+        let below: Vec<Heading> = []
+        write_part(site, file.doc, TextPlace { page: path.clone(), space: name.clone(), file: file.file.clone(), prefix: "${id}.", shift: 2 }, mut below, mut out, mut markdown)
+        out.push_str("</section>\n")
+    }
+    Page { path, title: space_title(name), summary, crumbs: space_crumbs(site, name), headings, body: std.text.from_utf8_lossy(out), markdown: std.text.from_utf8_lossy(markdown) }
+}
+
+priv fn write_part(site: Site, text: str, place: TextPlace, mut headings: Vec<Heading>, mut out: Vec<u8>, mut markdown: Vec<u8>) {
+    if text.is_empty() { return }
+    out.push_str("<div class=\"prose\">\n")
+    write_prose(site, text, place, mut headings, mut out)
+    out.push_str("</div>\n")
+    write_markdown(site, text, place, mut markdown)
+}
+
+priv fn write_list(title: str, id: str, entries: [Entry], page: str, mut headings: Vec<Heading>, mut out: Vec<u8>, mut markdown: Vec<u8>) {
+    if entries.is_empty() { return }
+    headings.push(Heading { level: 2, id: id.clone(), text: title.clone() })
+    out.push_str("<section class=\"group\"><h2 id=\"${id}\">${title}</h2>\n<dl class=\"items\">\n")
+    markdown.push_str("## ${title}\n\n")
+    for entry in entries {
+        out.push_str("<div><dt><a href=\"")
+        write_href(page, entry.href, mut out)
+        out.push_str("\">${escaped(entry.name)}</a>")
+        if entry.kind == "private" { out.push_str(" <span class=\"mark\">private</span>") }
+        out.push_str("</dt><dd>${escaped(entry.summary)}</dd></div>\n")
+        markdown.push_str("- [${entry.name}](")
+        write_href(page, markdown_path(entry.href), mut markdown)
+        markdown.push_str(if entry.summary.is_empty() { ")\n" } else { "): ${entry.summary}\n" })
+    }
+    out.push_str("</dl></section>\n")
+    markdown.push('\n')
+}
+
+/// Which of the file docs introduces a namespace: that of the file with its name, or of the one where a package begins. If only one file
+/// has a doc, it is that. The number of file docs if there is none.
+priv fn main_file(project: Project, name: str) -> u64 {
+    let last = if (try name.rfind(".")) is .Ok(dot) { name[dot + 1..].clone() } else { name.clone() }
+    let found = project.file_docs.len()
+    let count: u64 = 0
+    for wanted in ["${last}.blood", "lib.blood", "mod.blood", "main.blood"] {
+        for at in 0..project.file_docs.len() {
+            if project.file_docs[at].space == name && !project.file_docs[at].doc.is_empty() && (std.path.file_name(project.file_docs[at].file) ?? "") == wanted { return at }
+        }
+    }
+    for at in 0..project.file_docs.len() {
+        if project.file_docs[at].space == name && !project.file_docs[at].doc.is_empty() {
+            found = at
+            count += 1
+        }
+    }
+    if count == 1 { found } else { project.file_docs.len() }
+}
+
+/// Without a `# Title` in front: the page has one.
+priv fn without_title(text: str) -> str {
+    let start = text.trim_start()
+    if start.starts_with("# ") { start[start.find("\n") ?? start.len()..].trim_start() } else { text.clone() }
+}
+
+/// The namespaces around one, if they have pages.
+priv fn space_crumbs(site: Site, name: str) -> Vec<Crumb> {
+    let crumbs: Vec<Crumb> = []
+    let above = parent_space(name)
+    while !above.is_empty() {
+        if site.spaces.contains(above) { crumbs.push(Crumb { text: above.clone(), href: space_page(above) }) }
+        above = parent_space(above)
+    }
+    if crumbs.is_empty() { return crumbs }
+    crumbs.reverse()
+    crumbs.push(Crumb { text: name.clone(), href: "" })
+    crumbs
+}

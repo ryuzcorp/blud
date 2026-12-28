@@ -1,0 +1,234 @@
+/// The project with what its pages look up. It is made once, before any page, and is only read after that, from all cores.
+namespace blud
+
+pub struct Site {
+    project: Project
+    /// Where the site will be, with a slash at its end, or "".
+    url: str
+    /// The place of each item in `project.items`, by whole name.
+    places: Map<str, u64>
+    /// The namespaces that have a page, by name, each with the places of the items that have one.
+    spaces: Map<str, Vec<u64>>
+    /// For each item, the places of its functions and constants.
+    parts: Vec<Vec<u64>>
+    /// For each item, the places of the impls of a type or trait, or of the layers of a service.
+    impls: Vec<Vec<u64>>
+    /// The first sentence of each item.
+    summaries: Vec<str>
+    /// The page of each file and folder of the project that has one.
+    pages: Map<str, str>
+    /// For each namespace, the navigation of its pages, which are all in one folder.
+    navigation: Map<str, str>
+}
+
+priv fn site_project(site: Site) -> view Project { site.project }
+
+/// The namespaces that have a page, by name.
+priv fn site_namespaces(site: Site) -> [str] { site.spaces.keys_view() }
+
+priv fn new_site(move project: Project, url: str) -> Site {
+    let places: Map<str, u64> = Map.with_capacity(project.items.len())
+    for at in 0..project.items.len() { places.insert(project.items[at].name.clone(), at) }
+    let parts: Vec<Vec<u64>> = [[] for _ in project.items]
+    let impls: Vec<Vec<u64>> = [[] for _ in project.items]
+    let by_space: Map<str, Vec<u64>> = Map.new()
+    for at in 0..project.items.len() {
+        let item = project.items[at]
+        if item.kind is .Impl {
+            for name in [item.target.clone(), item.trait_name.clone()] {
+                if find_item(places, type_name(name), item.space) is .Some(owner) { impls[owner].push(at) }
+            }
+            continue
+        }
+        if item.kind is .Layer {
+            for name in layer_services(item.code) { if find_item(places, name, item.space) is .Some(owner) { impls[owner].push(at) } }
+        }
+        if places.lookup(item.owner) is .Some(owner) { parts[owner].push(at) } else { by_space.push_entry(item.space.clone(), at) }
+    }
+    for package in project.packages { let _ = by_space.ensure_default(package.name.clone()) }
+    for file in project.file_docs { let _ = by_space.ensure_default(file.space.clone()) }
+    let names = by_space.keys()
+    names.sort()
+    let spaces: Map<str, Vec<u64>> = Map.with_capacity(names.len())
+    for name in names { spaces.insert(name.clone(), by_space.take_or_default(name)) }
+    let summaries = [summary_of(item.doc) for item in project.items]
+    let pages = pages_of(project)
+    let site = Site { project, url: url.clone(), places, spaces, parts, impls, summaries, pages, navigation: Map.new() }
+    let navigation: Map<str, str> = Map.with_capacity(names.len())
+    for name in names {
+        let out: Vec<u8> = []
+        write_navigation(site, space_page(name), name, mut out)
+        navigation.insert(name.clone(), std.text.from_utf8_lossy(out))
+    }
+    site.navigation = navigation
+    site
+}
+
+priv fn pages_of(project: Project) -> Map<str, str> {
+    let pages: Map<str, str> = Map.new()
+    for source in project.sources { pages.insert(source.path.clone(), source_path(source.path)) }
+    for package in project.packages {
+        if package.dir.is_empty() { continue }
+        pages.insert(package.dir.clone(), space_page(package.name))
+        pages.insert("${package.dir}/README.md", space_page(package.name))
+    }
+    for example in project.examples {
+        let page = "examples/${example.name}.html"
+        for file in example.files { pages.insert(file.path.clone(), page.clone()) }
+        pages.insert("examples/${example.name}", page.clone())
+        pages.insert("examples/${example.name}/README.md", page)
+    }
+    if !project.examples.is_empty() {
+        pages.insert("examples", "examples/index.html")
+        pages.insert("examples/README.md", "examples/index.html")
+    }
+    for guide in project.guides { pages.insert(guide.file.clone(), "guide/${guide.path}.html") }
+    if !project.guides.is_empty() { pages.insert("docs", "guide/${project.guides[0].path}.html") }
+    pages.insert("README.md", "index.html")
+    pages
+}
+
+/// `Vec` of `std.Vec<u8>`: the name of a type without its arguments.
+priv fn type_name(written: str) -> str {
+    let text = written.trim()
+    let end = text.find_byte_from(0, { c => c == '<' || c == ' ' || c == '(' }) ?? text.len()
+    text[..end].clone()
+}
+
+/// What a layer is for: `Store` and `Log` of `pub layer Disk(path: str): Store, Log needs { .. }`.
+priv fn layer_services(code: str) -> Vec<str> {
+    let bytes: [u8] = code
+    let depth: u64 = 0
+    for at in 0..bytes.len {
+        match bytes[at] {
+            '(' => depth += 1,
+            ')' => if depth > 0 { depth -= 1 },
+            ':' => if depth == 0 {
+                let rest = code[at + 1..]
+                let end = rest.len()
+                for word in [" needs", " fails", " {", "\n"] { end = std.num.min(end, rest.find(word) ?? end) }
+                let named = rest[..end].clone()
+                return [type_name(name) for name in named.split(",")]
+            },
+            _ => (),
+        }
+    }
+    []
+}
+
+priv fn parent_space(space: str) -> str { if (try space.rfind(".")) is .Ok(at) { space[..at].clone() } else { "" } }
+
+/// Looks a name up as Blood does: in the namespace, then in those around it, then as a whole name.
+priv fn find_item(places: Map<str, u64>, name: str, space: str) -> Option<u64> {
+    let scope = space.clone()
+    while !scope.is_empty() {
+        if places.lookup("${scope}.${name}") is .Some(at) { return .Some(at) }
+        scope = parent_space(scope)
+    }
+    places.lookup(name)
+}
+
+priv fn joined(space: str, name: str) -> str { if space.is_empty() { name.clone() } else { "${space}.${name}" } }
+
+/// The page of what a name means in a namespace, from the root of the site, or "". It may also be a namespace, a field, a variant or
+/// a function of a trait, and may end in `()`.
+priv fn find_page(site: Site, written: str, space: str) -> str {
+    let name = written.strip_suffix("()") ?? written.clone()
+    if name.is_empty() { return "" }
+    let scope = space.clone()
+    while true {
+        let whole = joined(scope, name)
+        if site.places.lookup(whole) is .Some(at) { return item_href(site, site.project.items[at]) }
+        if site.spaces.contains(whole) { return space_page(whole) }
+        if (try whole.rfind(".")) is .Ok(cut) && site.places.lookup(whole[..cut]) is .Some(at) {
+            let owner = site.project.items[at]
+            for member in owner.members {
+                if member.name == whole[cut + 1..] { return if member.doc.is_empty() { item_href(site, owner) } else { "${item_href(site, owner)}#${member_id(owner, member)}" } }
+            }
+        }
+        if scope.is_empty() { break }
+        scope = parent_space(scope)
+    }
+    ""
+}
+
+priv fn member_id(owner: Item, member: Member) -> str {
+    match owner.kind {
+        .Struct => "field.${member.name}",
+        .Enum => "variant.${member.name}",
+        _ => "fn.${member.name}",
+    }
+}
+
+/// Every item that can be a link has one: "" is only for an impl.
+priv fn item_href(site: Site, item: Item) -> str {
+    if item.kind is .Impl { return "" }
+    if site.places.lookup(item.owner) is .Some(at) { return "${item_path(site.project.items[at])}#${part_id(item)}" }
+    item_path(item)
+}
+
+/// `get` of `bxum.Router.get`.
+priv fn part_id(item: Item) -> str { item.name[item.owner.len() + 1..].clone() }
+
+priv fn item_path(item: Item) -> str { "api/${space_folder(item.space)}/${item.kind.word()}.${item.short()}.html" }
+
+priv fn space_page(space: str) -> str { "api/${space_folder(space)}/index.html" }
+
+/// Files without a `namespace` line are in the one without a name.
+priv fn space_folder(space: str) -> str { if space.is_empty() { "_" } else { space.clone() } }
+
+priv fn space_title(space: str) -> str { if space.is_empty() { "No namespace" } else { space.clone() } }
+
+priv fn source_path(file: str) -> str { "src/${file}.html" }
+
+/// Writes the link from one page to another, both from the root of the site. What a URL cannot have is written as `%20`.
+priv fn write_href(from: str, to: str, mut out: Vec<u8>) {
+    let here: [u8] = from
+    let there: [u8] = to
+    let same: u64 = 0
+    let folder: u64 = 0
+    while same < here.len && same < there.len && here[same] == there[same] {
+        same += 1
+        if here[same - 1] == '/' { folder = same }
+    }
+    // A place on the same page.
+    let start = if same == here.len && same < there.len && there[same] == '#' { same } else { folder }
+    if start == folder { for at in folder..here.len { if here[at] == '/' { out.push_str("../") } } }
+    for at in start..there.len {
+        match there[at] {
+            ' ' => out.push_str("%20"),
+            '"' => out.push_str("%22"),
+            '%' => out.push_str("%25"),
+            '<' => out.push_str("%3C"),
+            '>' => out.push_str("%3E"),
+            '?' => out.push_str("%3F"),
+            '&' => out.push_str("&amp;"),
+            byte => out.push(byte),
+        }
+    }
+}
+
+priv fn escape_html(text: str, mut out: Vec<u8>) { escape_bytes(text, mut out) }
+
+priv fn escape_bytes(bytes: [u8], mut out: Vec<u8>) {
+    let from: u64 = 0
+    for at in 0..bytes.len {
+        let name = match bytes[at] {
+            '&' => "&amp;",
+            '<' => "&lt;",
+            '>' => "&gt;",
+            '"' => "&quot;",
+            _ => continue,
+        }
+        out.push_bytes(bytes[from..at])
+        out.push_str(name)
+        from = at + 1
+    }
+    out.push_bytes(bytes[from..])
+}
+
+priv fn escaped(text: str) -> str {
+    let out: Vec<u8> = Vec.with_capacity(text.len() + 16)
+    escape_html(text, mut out)
+    std.text.from_utf8_lossy(out)
+}

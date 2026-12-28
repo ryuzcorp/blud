@@ -1,0 +1,8 @@
+/// Walks around a circle.
+namespace tour
+
+pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let c = shapes.circle()
+    c.grow()
+    std.sys.Stdio.write_out("${c.radius}\n")?
+}

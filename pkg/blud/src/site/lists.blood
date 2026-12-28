@@ -1,0 +1,83 @@
+/// The files that list the pages: for the search, for agents and for search engines.
+namespace blud
+
+/// What the lists say of a page, or of a section of one.
+priv struct Entry {
+    /// `Kind.word`, `method`, `guide`, `example` or `namespace`.
+    kind: str
+    name: str
+    /// From the root of the site.
+    href: str
+    summary: str = ""
+}
+
+/// `assets/search.js`. It is a script and not JSON because a page opened from the disk may not fetch.
+priv fn search_script(entries: [Entry]) -> str {
+    let out: Vec<u8> = Vec.with_capacity(entries.len() * 128)
+    out.push_str("globalThis.bludSearch=[")
+    for i in 0..entries.len() {
+        let entry = entries[i]
+        if i > 0 { out.push_str(",\n") }
+        out.push('[')
+        out.push_str(std.json.encode<str>(entry.kind))
+        out.push(',')
+        out.push_str(std.json.encode<str>(entry.name))
+        out.push(',')
+        out.push_str(std.json.encode<str>(entry.href))
+        out.push(',')
+        out.push_str(std.json.encode<str>(entry.summary))
+        out.push(']')
+    }
+    out.push_str("]\n")
+    std.text.from_utf8_lossy(out)
+}
+
+/// `llms.txt` (https://llmstxt.org): the pages with a line on each, linked to their Markdown. `url` is that of the site, or "".
+priv fn llms_text(project: Project, summary: str, entries: [Entry], url: str) -> str {
+    let out: Vec<u8> = Vec.with_capacity(entries.len() * 128)
+    out.push_str("# ${project.title}\n")
+    if !summary.is_empty() { out.push_str("\n> $summary\n") }
+    out.push_str("\nEvery page is also there as Markdown: write `.md` for `.html` in its address.\n")
+    for (title, kinds) in [("Guides", "guide"), ("Namespaces", "namespace"), ("API", ""), ("Examples", "example")] {
+        let is_first = true
+        for entry in entries {
+            let is_listed = if kinds.is_empty() { entry.kind != "guide" && entry.kind != "namespace" && entry.kind != "example" } else { entry.kind == kinds }
+            // What is on the page of another item is in that page's Markdown.
+            if !is_listed || entry.href.contains("#") { continue }
+            if is_first { out.push_str("\n## $title\n\n") }
+            is_first = false
+            out.push_str("- [${entry.name}](")
+            out.push_str(url)
+            out.push_str(markdown_path(entry.href))
+            out.push(')')
+            if !entry.summary.is_empty() {
+                out.push_str(": ")
+                out.push_str(entry.summary)
+            }
+            out.push('\n')
+        }
+    }
+    std.text.from_utf8_lossy(out)
+}
+
+/// `sitemap.xml`. `url` ends in a slash.
+priv fn sitemap(paths: [str], url: str) -> str {
+    let out: Vec<u8> = Vec.with_capacity(paths.len() * 96)
+    out.push_str("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">\n")
+    for path in paths {
+        out.push_str("<url><loc>")
+        escape_html(url, mut out)
+        escape_html(address(path), mut out)
+        out.push_str("</loc></url>\n")
+    }
+    out.push_str("</urlset>\n")
+    std.text.from_utf8_lossy(out)
+}
+
+/// The path of a page as a browser asks for it: that of a folder's index is the folder.
+priv fn address(path: str) -> str {
+    if path == "index.html" || path.ends_with("/index.html") { path[..path.len() - "index.html".len()].clone() } else { path.clone() }
+}
+
+/// Where the Markdown of a page is.
+priv fn markdown_path(path: str) -> str { if path.ends_with(".html") { "${path[..path.len() - ".html".len()]}.md" } else { path.clone() } }

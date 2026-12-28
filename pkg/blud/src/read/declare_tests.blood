@@ -1,0 +1,66 @@
+namespace blud
+
+priv fn read_one(text: str) -> Item { read_declaration("a.X", "namespace a;\n${text}", false) ?? Item { name: "", space: "", kind: .Fn, code: "", package: 0, file: "" } }
+
+test "a doc keeps the spaces that make code of it" {
+    let item = read_one("/// One.\n///\n///     let x = 1\n// not a part\n@inline(always)\n/// Two.\npub fn a.X() {}\n")
+    assert item.doc == "One.\n\n    let x = 1\nTwo."
+    assert item.attributes == ["@inline(always)"]
+    assert item.code == "pub fn a.X()"
+}
+
+test "the clauses of a signature are kept, and its body is not" {
+    assert read_one("pub fn a.X(f: (u8) -> u8 = { b => b }) -> str needs { A, B } fails { E } { \"}\" }\n").code == "pub fn a.X(f: (u8) -> u8 = { b => b }) -> str needs { A, B } fails { E }"
+    assert read_one("pub fn a.X(n: u64) -> u64 from {} requires n > 0 ensures { r => r > 0 } { n }\n").code == "pub fn a.X(n: u64) -> u64 from {} requires n > 0 ensures { r => r > 0 }"
+    assert read_one("pub fn a.X<E>(f: () -> u8 fails E) -> u8 from { f } fails E { f()? }\n").code == "pub fn a.X<E>(f: () -> u8 fails E) -> u8 from { f } fails E"
+    // Words of a clause are names elsewhere.
+    assert read_one("pub fn a.X(from: str) -> str { from }\n").code == "pub fn a.X(from: str) -> str"
+    assert read_one("pub extern fn a.X(fd: i32) -> i32;\n").code == "pub extern fn a.X(fd: i32) -> i32"
+}
+
+test "a wide signature gets a line for each parameter" {
+    let item = read_one("pub fn a.X<A: Reader, B: Writer>(first_parameter: Map<str, u64>, second: (A, B) -> str, third: str = \",)\") -> str { \"\" }\n")
+    assert item.code == "pub fn a.X<A: Reader, B: Writer>(\n    first_parameter: Map<str, u64>,\n    second: (A, B) -> str,\n    third: str = \",)\",\n) -> str"
+    let none = "pub fn a.X_with_a_name_that_is_so_long_that_there_is_no_room_left_for_anything_else_in_a_line()"
+    assert read_one("$none {}\n").code == none
+}
+
+test "fields end with a comma or their line, and private ones are only counted" {
+    let item = read_one("pub struct a.X<T> {\n    /// The first.\n    pub one: Map<str, T> = Map.new()\n    priv two: str = \"a, b\"\n    three: fn(u8)\n        -> u8,\n    // aside\n    four: u8 }\n")
+    assert [member.name.clone() for member in item.members] == ["one", "three", "four"]
+    assert item.members[0].doc == "The first."
+    assert item.members[0].code == "pub one: Map<str, T> = Map.new()"
+    assert item.members[1].code == "three: fn(u8)\n        -> u8"
+    assert item.code.ends_with("    four: u8,\n    // private fields\n}")
+    assert read_one("pub struct a.X {}\n").code == "pub struct a.X {}"
+}
+
+test "variants have their fields" {
+    let item = read_one("pub enum a.X { One, Two(Vec<u8>, str), Three { path: str, code: u16 = 3 } }\n")
+    assert [member.code.clone() for member in item.members] == ["One", "Two(Vec<u8>, str)", "Three { path: str, code: u16 = 3 }"]
+}
+
+test "functions of a trait lose their bodies" {
+    let item = read_one("pub trait a.X {\n    /// Reads.\n    fn read(mut self: Self) -> u8 fails { E };\n    fn name() -> str { \"x\" }\n    priv fn hidden() {}\n}\n")
+    assert [member.code.clone() for member in item.members] == ["fn read(mut self: Self) -> u8 fails { E }", "fn name() -> str"]
+    assert item.members[0].doc == "Reads."
+}
+
+test "an impl knows its trait and its type" {
+    let item = read_one("impl<T: Show> Into<Vec<T>> for List<T> { fn into(self: List<T>) -> Vec<T> { [] } }\n")
+    assert item.trait_name == "Into<Vec<T>>"
+    assert item.target == "List<T>"
+    assert !item.is_private
+    let derived = read_declaration("a.Eq_for_type", "namespace r#a;\n@derive impl r#Eq for r#type;", true) ?? return assert false
+    assert derived.is_derived
+    assert derived.code == "impl Eq for type"
+}
+
+test "long lists are cut, tests are left out, and nothing makes it fail" {
+    let lines = "    \"line\",\n".repeat(40)
+    assert read_one("priv const a.X: [str; 40] = [\n${lines}]\n").code == "priv const a.X: [str; 40] = .."
+    assert read_declaration("a.t", "namespace a;\ntest \"x\" { assert true }\n", true) is .None
+    let whole = "/// D.\n@a(\"(\")\npub struct a.X<T> { a: Map<str, T> = r#\"}\"#, /// b\n b: u8 = '}', c: str = \"\"\"$$$${x $${f(\"}\")}\"\"\" }"
+    for end in 0..whole.len() + 1 { let _ = read_declaration("a.X", whole[..end], true) }
+    for text in ["pub", "pub struct", "pub enum X {", "impl", "@", "@derive impl", "pub fn (", "pub fn f<", "'", "pub struct X { a: <<<< }"] { let _ = read_declaration("", text, true) }
+}

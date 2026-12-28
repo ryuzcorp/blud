@@ -1,0 +1,41 @@
+name: blood
+description: Installs Blood and what it needs.
+inputs:
+  llvm:
+    description: '"23" takes the LLVM that Blood writes for, which a release build on Linux needs. Ubuntu has 18.'
+    default: ""
+  packages:
+    description: More packages of Ubuntu.
+    default: ""
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        LLVM: ${{ inputs.llvm }}
+        PACKAGES: ${{ inputs.packages }}
+        VERSION: 0.0.25
+      run: |
+        case $(uname -s)-$(uname -m) in
+          Linux-x86_64) platform=linux-x86_64 sha256=0c5e90877eda2a174500dbe02f37b35b0c5e771a7e60919b3eb42cb517fd7e84 ;;
+          Linux-aarch64) platform=linux-arm64 sha256=68a0dd09f4386ee8a39c4120857e015fc94afa1830ca98341bb7a0fb294b2249 ;;
+          Darwin-arm64) platform=macos-arm64 sha256=d480f13c805a11a829297fd5dcc9cb0cef71fbcbbacae87725dd3edaabdbe566 ;;
+        esac
+        if [[ $platform == linux-* ]]; then
+          packages=(clang lld)
+          if [[ -n $LLVM ]]; then
+            curl -fsSL https://apt.llvm.org/llvm-snapshot.gpg.key | sudo tee /etc/apt/trusted.gpg.d/llvm.asc >/dev/null
+            echo "deb http://apt.llvm.org/noble/ llvm-toolchain-noble-$LLVM main" | sudo tee /etc/apt/sources.list.d/llvm.list
+            packages=("clang-$LLVM" "lld-$LLVM")
+            echo "/usr/lib/llvm-$LLVM/bin" >>"$GITHUB_PATH"
+          fi
+          sudo apt-get update -qq
+          # shellcheck disable=SC2086 # several names
+          sudo apt-get install -y -qq "${packages[@]}" $PACKAGES
+        fi
+        archive=blood-$VERSION-$platform.tar.gz
+        curl -fsSL -o "$RUNNER_TEMP/$archive" "https://github.com/anomalyco/blood/releases/download/v$VERSION/$archive"
+        echo "$sha256  $RUNNER_TEMP/$archive" | shasum -a 256 -c -
+        mkdir "$RUNNER_TEMP/blood"
+        tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP/blood"
+        echo "$RUNNER_TEMP/blood" >>"$GITHUB_PATH"
