@@ -44,6 +44,8 @@ test "a guide has the title of its front matter, its heading or its file" {
     assert guide.path == "a/first-steps"
     assert guide.title == "Go: now"
     assert guide.order == 2
+    assert guide.has_edit
+    assert !read_guide("docs", "docs/x.md", "---\nedit: false\n---\nText.").has_edit
     assert guide.text == "Text.\n"
     assert read_guide("docs", "docs/x.md", "# Hi\nText.").title == "Hi"
     assert read_guide("docs", "docs/first-steps.md", "Text.").title == "First steps"

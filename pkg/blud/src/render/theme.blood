@@ -44,6 +44,12 @@ priv fn check_links(site: Site) fails { Refusal } {
             }
         }
     }
+    for redirect in config.redirects {
+        if config_href(site, "index.html", redirect.href).is_empty() {
+            fail Refusal { message: "$CONFIG_FILE: the redirect of ${redirect.text} leads nowhere: there is no ${redirect.href} in the site or the repository" }
+        }
+    }
+    if !config.image.is_empty() && site.url.is_empty() { fail Refusal { message: "$CONFIG_FILE: image needs url, because shared links have whole addresses in them" } }
 }
 
 /// `logo.svg` or `logo-dark.svg`, in `assets/`.

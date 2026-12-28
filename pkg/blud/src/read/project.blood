@@ -52,7 +52,7 @@ priv fn read_files(root: str, config: Config) -> Project needs { std.sys.Fs, std
     project.images = read_images(project)?
     if !config.css.is_empty() { project.css = read_text(std.path.join(root, config.css))? }
     if !config.head.is_empty() { project.head = read_text(std.path.join(root, config.head))? }
-    for path in [config.logo.light.clone(), config.logo.dark.clone(), config.icon.clone()] {
+    for path in [config.logo.light.clone(), config.logo.dark.clone(), config.icon.clone(), config.image.clone()] {
         if !path.is_empty() && !std.sys.Fs.exists(std.path.join(root, path))? { fail Refusal { message: "$CONFIG_FILE: there is no $path" } }
     }
     if config.icon.is_empty() { project.config.icon = find_icon(root, config.docs)? }

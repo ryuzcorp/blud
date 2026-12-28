@@ -105,6 +105,8 @@ pub struct Guide {
     summary: str = ""
     /// `order` of its front matter: guides without one come last, by name.
     order: u64 = 1_000_000
+    /// `edit: false` of its front matter is for a file that is not in the repository, such as one that a script writes.
+    has_edit: bool = true
     /// Without the front matter.
     text: str
     /// Relative to the root of the project.
@@ -149,6 +151,8 @@ pub struct Config {
     visibility: Visibility = .Auto
     /// Files and folders of the project that are not part of the reference.
     exclude: Vec<str> = []
+    /// Pages that only lead elsewhere: `text` is the address, relative to the site.
+    redirects: Vec<Link> = []
     docs: str = "docs"
     examples: str = "examples"
     /// Pages with the source.
@@ -162,6 +166,8 @@ pub struct Config {
     /// `.None` is the title, and "" nothing but the logo.
     logo_text: Option<str> = .None
     icon: str = ""
+    /// What shared links show.
+    image: str = ""
     /// Markdown.
     banner: str = ""
     links: Vec<Link> = []

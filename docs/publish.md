@@ -38,7 +38,7 @@ jobs:
           mise_toml: |
             [tools]
             "github:anomalyco/blood" = "0.0.25"
-            "github:ryuzcorp/blud" = "0.1.0"
+            "github:ryuzcorp/blud" = "0.2.0"
       - run: blood pkg fetch
       - run: blud build --url https://USER.github.io/REPOSITORY
       - uses: actions/upload-pages-artifact@v5
@@ -47,5 +47,11 @@ jobs:
       - id: deploy
         uses: actions/deploy-pages@v5
 ```
+
+### A domain of your own
+
+Enter it under Settings, Pages, and as `url` in blud.toml. [bloodpkgs.org](https://bloodpkgs.org/) gives projects for Blood a free one, such as `your-project.bloodpkgs.org`.
+
+If the pages were elsewhere before, [`redirects`](configuration.md#content) keeps their old addresses alive.
 
 Links to the source of examples and to other files go to the commit that the site was made from, if the project is on GitHub, GitLab or Codeberg.

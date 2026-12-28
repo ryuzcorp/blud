@@ -59,6 +59,12 @@
 
   img {
     max-width: 100%;
+    object-fit: contain;
+  }
+
+  /* One with only a height keeps it, as on GitHub. */
+  img:not([height]),
+  img[width] {
     height: auto;
   }
 }

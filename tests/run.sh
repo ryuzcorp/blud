@@ -63,6 +63,9 @@ logo = { light = "docs/logo.svg", dark = "docs/night.svg", text = "" }
 icon = "docs/logo.svg"
 banner = "New: the [start](docs/start.md)"
 links = [{ text = "Circle", href = "shapes.Circle" }, { text = "Blog", href = "https://example.com" }]
+image = "docs/logo.svg"
+url = "https://example.com"
+redirects = { "begin" = "docs/start.md#a-heading", "/old/circle/" = "shapes.Circle" }
 css = "docs/own.css"
 head = "docs/head.html"
 [footer]
@@ -87,6 +90,9 @@ has "an image of a guide is in the site" own/public/guide/start.html 'src="../fi
 has "the banner leads to a guide" own/public/api/shapes/index.html 'href="../../guide/start.html">start</a>'
 has "a link leads to an item" own/public/index.html 'href="api/shapes/struct.Circle.html">Circle</a>'
 has "a guide can be edited" own/public/guide/start.html 'https://github.com/you/mine/edit/main/docs/start.md'
+has "shared links have an image" own/public/index.html '<meta property="og:image" content="https://example.com/assets/image.svg">'
+has "a redirect to a guide" own/public/begin/index.html 'href="../guide/start.html#a-heading"'
+has "and to an item" own/public/old/circle/index.html 'href="../../api/shapes/struct.Circle.html"'
 has "one theme without a choice" own/public/index.html 'data-theme="dark" data-mode="dark" data-fixed'
 has "HTML of its own" own/public/index.html '<meta name="mine" content="1">'
 has "CSS of its own" own/public/assets/blud.css '.mine { color: red }'
@@ -101,6 +107,9 @@ echo 'title = ' >"$work/own/blud.toml"
 refuses "no TOML" "blud.toml:1:" "$blud" build "$work/own"
 echo 'links = [{ text = "x", href = "docs/nope.md" }]' >"$work/own/blud.toml"
 refuses "a link to nowhere" "leads nowhere" "$blud" build "$work/own"
+
+echo 'redirects = { "guide/start" = "README.md" }' >"$work/own/blud.toml"
+refuses "a redirect in place of a page" "cannot be a redirect" "$blud" build "$work/own"
 
 refuses "a folder with other files" "did not make" "$blud" build "$work/project" -o "$work/project"
 if [[ -e $work/project/shapes/src/lib.blood ]]; then ok "and leaves it alone"; else fail "and leaves it alone"; fi

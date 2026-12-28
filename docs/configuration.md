@@ -42,6 +42,7 @@ An option that blud does not know, a value of the wrong kind, a file that is mis
 | `title` | the main package | The name in the header and in the titles of the pages. |
 | `description` | the first sentence of the package or README | For search engines, `llms.txt` and shared links. |
 | `url` | | Where the site will be. Adds a sitemap, canonical links and a 404 page. |
+| `image` | | The picture that shared links show, about 1200 by 630 pixels. It needs `url`. |
 | `repository` | what Git calls `origin` | Where the files are on the web. |
 | `branch` | | Adds "Edit this page" to guides, which edits this branch on GitHub. |
 
@@ -55,6 +56,7 @@ An option that blud does not know, a value of the wrong kind, a file that is mis
 | `examples` | `"examples"` | The folder with the examples, or `false`. |
 | `source` | `true` | Pages with the source. Without them, links to it go to the repository. |
 | `agents` | `true` | A Markdown page for each page, and `llms.txt`. |
+| `redirects` | | Old addresses and where they lead: `{ "quickstart" = "docs/start.md" }`. |
 | `out` | `"site"` | Where the site is written. |
 
 ## Header and footer
@@ -67,7 +69,7 @@ An option that blud does not know, a value of the wrong kind, a file that is mis
 | `links` | Links in the header, each with `text` and `href`. |
 | `footer` | A text, or `{ text = "..", links = [..], credit = false }`. `credit` is "Made with blud". |
 
-An `href` is a web address, a file as in the Markdown of your README (`docs/start.md`, `examples/todo`, `LICENSE`), or the name of an item (`shapes.Circle`).
+An `href`, and what a redirect leads to, is a web address, a file as in the Markdown of your README (`docs/start.md`, `examples/todo`, `LICENSE`), or the name of an item (`shapes.Circle`).
 
 ## Theme
 

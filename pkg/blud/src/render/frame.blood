@@ -16,6 +16,9 @@ priv fn frame(site: Site, page: Page) -> str {
     if !site.url.is_empty() {
         out.push_str("<link rel=\"canonical\" href=\"${escaped(site.url)}${escaped(address(page.path))}\">\n<meta property=\"og:title\" content=\"${title}\">\n")
         if !page.summary.is_empty() { out.push_str("<meta property=\"og:description\" content=\"${escaped(page.summary)}\">\n") }
+        if !config.image.is_empty() {
+            out.push_str("<meta property=\"og:image\" content=\"${escaped(site.url)}${escaped(asset_name("image", config.image))}\">\n<meta name=\"twitter:card\" content=\"summary_large_image\">\n")
+        }
     }
     if config.has_agents && !page.markdown.is_empty() {
         out.push_str("<link rel=\"alternate\" type=\"text/markdown\" href=\"${escaped(markdown_path(std.path.file_name(page.path) ?? page.path.clone()))}\">\n")

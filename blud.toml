@@ -1,4 +1,4 @@
 # See docs/configuration.md.
-url = "https://ryuzcorp.com/blud"
+url = "https://blud.bloodpkgs.org"
 branch = "main"
 links = [{ text = "Ryuz Corp", href = "https://ryuzcorp.com/" }]

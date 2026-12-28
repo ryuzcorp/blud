@@ -5,7 +5,7 @@ priv const CONFIG_FILE: str = "blud.toml"
 
 /// What `blud init` writes. Without the `# ` it has to be valid, which a test makes sure of.
 priv const CONFIG_START: str = r##"# All options of blud, each with its default or an example.
-# https://ryuzcorp.com/blud/guide/configuration.html
+# https://blud.bloodpkgs.org/guide/configuration.html
 
 # title = "Shapes"
 # description = "One sentence for search engines and agents."
@@ -19,6 +19,7 @@ priv const CONFIG_START: str = r##"# All options of blud, each with its default 
 # source = true                  # pages with the source
 # agents = true                  # Markdown pages and llms.txt
 # out = "site"
+# redirects = { "old" = "docs/new.md" }
 
 # Where the project is on the web. Without it, blud asks Git.
 # repository = "https://github.com/you/shapes"
@@ -27,6 +28,7 @@ priv const CONFIG_START: str = r##"# All options of blud, each with its default 
 # What is around every page.
 # logo = "docs/logo.svg"         # or { light = "..", dark = "..", text = "Shapes" }
 # icon = "docs/icon.svg"
+# image = "docs/cover.png"       # what shared links show, needs url
 # banner = "Version 2 is out: [what is new](docs/changes.md)"
 # links = [{ text = "Blog", href = "https://example.com/blog" }]
 # css = "docs/style.css"
@@ -76,6 +78,8 @@ priv fn parse_config(text: str) -> Config fails { Refusal } {
             "repository" => config.repository = text_in(value, name)?,
             "branch" => config.branch = text_in(value, name)?,
             "icon" => config.icon = path_in(value, name)?,
+            "image" => config.image = path_in(value, name)?,
+            "redirects" => config.redirects = redirects_in(value, name)?,
             "css" => config.css = path_in(value, name)?,
             "head" => config.head = path_in(value, name)?,
             "banner" => config.banner = text_in(value, name)?,
@@ -83,10 +87,21 @@ priv fn parse_config(text: str) -> Config fails { Refusal } {
             "logo" => read_logo(value, mut config)?,
             "footer" => read_footer(value, mut config)?,
             "theme" => read_theme(value, mut config)?,
-            _ => fail unknown(name, "title, description, url, out, visibility, exclude, docs, examples, source, agents, repository, branch, logo, icon, banner, links, footer, theme, css, head"),
+            _ => fail unknown(name, "title, description, url, out, visibility, exclude, docs, examples, source, agents, redirects, repository, branch, logo, icon, image, banner, links, footer, theme, css, head"),
         }
     }
     config
+}
+
+/// By the address that leads elsewhere, without slashes around it.
+priv fn redirects_in(value: toml.Value, name: str) -> Vec<Link> fails { Refusal } {
+    let redirects: Vec<Link> = []
+    for entry in entries_in(value, name)? {
+        let from = std.path.normalize(entry.key.strip_prefix("/") ?? entry.key)
+        if from.is_empty() || from == "." || from.starts_with("/") || from.starts_with("..") || from.contains("\n") { fail wrong(name, "has addresses in the site, and not \"${entry.key}\"") }
+        redirects.push(Link { text: from, href: text_in(entry.value, "$name.${entry.key}")? })
+    }
+    redirects
 }
 
 priv fn read_logo(value: toml.Value, mut config: Config) fails { Refusal } {

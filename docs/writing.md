@@ -63,7 +63,7 @@ order: 1
 ---
 ```
 
-Without a `title` it is the first heading. Guides are sorted by `order`, and those without one follow by their path. `label` is a shorter title for the navigation.
+Without a `title` it is the first heading. Guides are sorted by `order`, and those without one follow by their path. `label` is a shorter title for the navigation. `edit: false` leaves out "Edit this page", for a guide that a script writes.
 
 A folder in `docs/` is a group of its own: `docs/advanced/links.md` is below "Advanced". `group: Advanced` does the same without a folder.
 

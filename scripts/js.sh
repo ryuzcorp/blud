@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Bundles js/ and writes it to pkg/blud/src/theme.blood, because Blood has no way to include a file. Needs Nub (https://nubjs.com) and Bless
-# (https://ryuzcorp.com/bless), which runs it all.
+# (https://bless.bloodpkgs.org), which runs it all.
 set -euo pipefail
 cd "$(dirname "$0")/../js"
 for tool in nub bless; do

@@ -15,6 +15,7 @@ test "the file of blud init is valid with all its options" {
     assert config.url == "https://example.com/docs/"
     assert config.exclude == ["pkg/internal"]
     assert config.links.len() == 1
+    assert config.redirects[0].text == "old"
     assert config.footer_links[0].href == "LICENSE"
     assert config.accent.dark == "#ff8080"
     assert config.code_font == "JetBrains Mono, monospace"
@@ -37,6 +38,7 @@ test "what is wrong is said with its name" {
     assert refusal_of("theme.accent = \"deep red\"").contains("red, orange")
     assert refusal_of("logo = { light = \"a.svg\" }").contains("both light and dark")
     assert refusal_of("url = \"example.com\"").contains("https://")
+    for from in ["", "/", "../x", "a/../../b"] { assert refusal_of("redirects = { \"$from\" = \"README.md\" }").contains("addresses in the site") }
     assert refusal_of("a = ").starts_with("blud.toml:1:")
 }
 

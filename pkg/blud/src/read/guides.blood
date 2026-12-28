@@ -37,6 +37,7 @@ priv fn read_guide(folder: str, file: str, text: str) -> Guide {
                 "label" => guide.label = value,
                 "group" => guide.group = value,
                 "description" => guide.summary = value,
+                "edit" => guide.has_edit = value != "false",
                 "order" => guide.order = std.text.parse_u64(value) ?? guide.order,
                 _ => (),
             }

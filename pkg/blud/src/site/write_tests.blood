@@ -14,7 +14,7 @@ test "a site has all its pages, and replaces only its own files" {
         std.sys.Fs.make_dir_all("/out")?
         std.sys.Fs.write("/out/CNAME", b"x.dev".to_vec())?
         for _ in 0..2 {
-            clear_output("/out")?
+            clear_output("/out", [])?
             let built = write_site(site, "/out", "https://x.dev/a/")?
             assert built.pages == 9
         }
@@ -36,7 +36,7 @@ test "a folder with other files is left alone" {
         std.sys.Fs.make_dir_all("/out/src")?
         std.sys.Fs.write("/out/src/lib.blood", b"x".to_vec())?
         let refusal = try {
-            clear_output("/out")?
+            clear_output("/out", [])?
             ""
         } catch {
             Refusal { message } => message,
@@ -44,5 +44,34 @@ test "a folder with other files is left alone" {
         }
         assert refusal.contains("not make")
         assert std.sys.Fs.exists("/out/src/lib.blood")?
+    }
+}
+
+test "a redirect leads to its page, and goes when it is not wanted any more" {
+    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+        let project = sample()
+        project.config.redirects = [Link { text: "start", href: "docs/start.md" }, Link { text: "a/old.html", href: "a.B" }]
+        let site = new_site(move project, "")
+        check_links(site)?
+        check_redirects(site)?
+        clear_output("/out", site.project.config.redirects)?
+        let _ = write_site(site, "/out", "")?
+        assert std.sys.Fs.read_text("/out/start/index.html")?.contains("href=\"../guide/start.html\"")
+        assert std.sys.Fs.read_text("/out/a/old.html")?.contains("href=\"../api/a/struct.B.html\"")
+        clear_output("/out", [])?
+        assert !std.sys.Fs.exists("/out/start/index.html")?
+        assert !std.sys.Fs.exists("/out/a/old.html")?
+    }
+}
+
+test "a redirect does not hide a page" {
+    for from in ["guide/start", "guide/start.html", "examples"] {
+        let project = sample()
+        project.config.redirects = [Link { text: from.clone(), href: "docs/start.md" }]
+        let refusal = try {
+            check_redirects(new_site(move project, ""))?
+            ""
+        } catch { Refusal { message } => message }
+        assert refusal.contains("cannot be a redirect")
     }
 }

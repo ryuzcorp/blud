@@ -86,7 +86,7 @@ priv fn guide_page(site: Site, at: u64) -> Page {
     body.push_str("<div class=\"prose\">\n")
     write_prose(site, guide.text, TextPlace { page: path.clone(), space: project.title.clone(), file: guide.file.clone() }, mut headings, mut body)
     body.push_str("</div>\n")
-    if !project.config.branch.is_empty() && project.repository.url.contains("//github.com/") {
+    if guide.has_edit && !project.config.branch.is_empty() && project.repository.url.contains("//github.com/") {
         body.push_str("<p class=\"edit\"><a href=\"${escaped("${project.repository.url}/edit/${project.config.branch}/${guide.file}")}\">Edit this page</a></p>\n")
     }
     if project.guides.len() > 1 {

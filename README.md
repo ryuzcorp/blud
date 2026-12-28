@@ -7,7 +7,7 @@ mise use -g github:ryuzcorp/blud
 blud build path/to/project
 ```
 
-The site is in `path/to/project/site`: files with relative links that work on GitHub Pages, on any other host, and from the disk. See one: [bxum's](https://ryuzcorp.com/bxum/), or [blud's own](https://ryuzcorp.com/blud/).
+The site is in `path/to/project/site`: files with relative links that work on GitHub Pages, on any other host, and from the disk. See one: [bxum's](https://bxum.bloodpkgs.org/), or [blud's own](https://blud.bloodpkgs.org/).
 
 - **A page for everything**: types with their methods and implementations, traits with who implements them, services with their layers, functions with what they need and how they fail. Types in declarations and names in comments are links.
 - **More than the reference**: your README, the guides in `docs/`, the projects in `examples/` and the highlighted source.
@@ -16,7 +16,7 @@ The site is in `path/to/project/site`: files with relative links that work on Gi
 - **Exact**: the names come from the Blood compiler, not from a guess at the syntax. A project that does not load gets no wrong documentation, but the compiler's message.
 - **Fast**: all of bxum, with 338 pages, takes 0.6 seconds, and 0.5 of these are the compiler. Blood's standard library and packages, with 15,853 pages, take under 6. A page is complete without JavaScript.
 
-It needs Blood 0.0.25 in the `PATH`, and nothing else. There are static binaries for Linux on x86-64 and arm64.
+It needs Blood in the `PATH`, 0.0.22 or later, and nothing else. There are static binaries for Linux on x86-64 and arm64.
 
 ## Documentation
 
