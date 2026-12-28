@@ -267,8 +267,17 @@ footer :last-child {
 
 /* The space between the parts of a page */
 
-.crumbs {
+.page-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  min-height: 2rem;
   margin-bottom: 1rem;
+}
+
+.crumbs {
+  min-width: 0;
 }
 
 .crumbs li + li::before {

@@ -5,6 +5,8 @@ import { renderToString } from "ilha";
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { theme } from "coatx/themes.stylex";
 import { colors, fonts, motion, radii, shadows } from "coatx/tokens.stylex";
+import { outlines } from "./fonts.js";
+import { Actions } from "./src/actions.js";
 import { coats } from "./src/coats.js";
 import { Menu } from "./src/menu.js";
 import { Search } from "./src/search.js";
@@ -95,7 +97,7 @@ const variables = new Map(
 
 /// The licenses of the packages that these files are from.
 function licenses(files: string[]): string {
-  const names = new Set(["coatx", "@ui-sdk/core"]);
+  const names = new Set(["coatx", "@ui-sdk/core", "geist"]);
   for (const file of files) {
     const name = /.*node_modules\/((?:@[^/]+\/)?[^/]+)\//.exec(file)?.[1];
     if (name !== undefined) names.add(name);
@@ -136,6 +138,9 @@ const constants: Record<string, string> = {
   THEME_CSS: css,
   THEME_JS: script,
   THEME_BOOT: boot,
+  FONT_BOLD: outlines("Bold"),
+  FONT_REGULAR: outlines("Regular"),
+  ISLAND_ACTIONS: await renderToString(Actions, { markers: false }),
   ISLAND_MENU: await renderToString(Menu, { markers: false }),
   ISLAND_SEARCH: await renderToString(Search, { markers: false }),
   ISLAND_THEME: await renderToString(Theme, { markers: false }),

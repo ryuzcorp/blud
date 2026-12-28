@@ -16,6 +16,8 @@ test "the file of blud init is valid with all its options" {
     assert config.exclude == ["pkg/internal"]
     assert config.links.len() == 1
     assert config.redirects[0].text == "old"
+    assert config.notes.starts_with("Use Shapes")
+    assert config.organization.text == "You, Inc."
     assert config.footer_links[0].href == "LICENSE"
     assert config.accent.dark == "#ff8080"
     assert config.code_font == "JetBrains Mono, monospace"

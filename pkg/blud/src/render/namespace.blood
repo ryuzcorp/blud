@@ -16,7 +16,7 @@ priv fn namespace_page(site: Site, name: str) -> Page {
     let has_readme = false
     for package in project.packages {
         if package.name != name { continue }
-        summary = summary_of(package.doc)
+        summary = about(name, package.doc)
         has_readme = !package.readme.is_empty()
         let text = if has_readme { without_title(package.readme) } else { package.doc.clone() }
         let file = std.path.join(package.dir, if has_readme { "README.md" } else { "package.blood" })
@@ -24,7 +24,7 @@ priv fn namespace_page(site: Site, name: str) -> Page {
     }
     let main = main_file(project, name)
     if project.file_docs.get_view(main) is .Some(file) {
-        if summary.is_empty() { summary = summary_of(file.doc) }
+        if summary.is_empty() { summary = about(name, file.doc) }
         write_part(site, file.doc, TextPlace { page: path.clone(), space: name.clone(), file: file.file.clone(), prefix: "doc.", shift: 1 }, mut headings, mut out, mut markdown)
     }
 
@@ -33,7 +33,7 @@ priv fn namespace_page(site: Site, name: str) -> Page {
         if space != name && parent_space(space) == name && !name.is_empty() { inner.push(Entry { kind: "", name: space.clone(), href: space_page(space), summary: namespace_summary(project, space) }) }
     }
     write_list("Namespaces", "namespaces", inner, path, mut headings, mut out, mut markdown)
-    let places = site.spaces.get_view(name) ?? return Page { path, title: name.clone(), body: "" }
+    let places = site.spaces.get_view(name) ?? return Page { path, title: space_title(name), label: "namespace", body: "" }
     for (kind, title) in LISTED {
         let entries: Vec<Entry> = []
         for at in places {
@@ -58,7 +58,8 @@ priv fn namespace_page(site: Site, name: str) -> Page {
         write_part(site, file.doc, TextPlace { page: path.clone(), space: name.clone(), file: file.file.clone(), prefix: "${id}.", shift: 2 }, mut below, mut out, mut markdown)
         out.push_str("</section>\n")
     }
-    Page { path, title: space_title(name), summary, crumbs: space_crumbs(site, name), headings, body: std.text.from_utf8_lossy(out), markdown: std.text.from_utf8_lossy(markdown) }
+    let date = date_of(site, [project.items[at].file.clone() for at in places])
+    Page { path, title: space_title(name), label: "namespace", date, summary, crumbs: space_crumbs(site, name), headings, body: std.text.from_utf8_lossy(out), markdown: std.text.from_utf8_lossy(markdown) }
 }
 
 priv fn write_part(site: Site, text: str, place: TextPlace, mut headings: Vec<Heading>, mut out: Vec<u8>, mut markdown: Vec<u8>) {

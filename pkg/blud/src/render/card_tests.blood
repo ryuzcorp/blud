@@ -1,0 +1,59 @@
+namespace blud
+
+priv fn sample_cards() -> Cards {
+    Cards { is_on: true, bold: read_face(FONT_BOLD), regular: read_face(FONT_REGULAR), ground: "#ffffff", ink: "#0a0a0a", quiet: "#666666", accent: "#a3161f", name: "shapes", address: "shapes.dev", repository: "you/shapes" }
+}
+
+test "a picture is a PNG of the size that others ask for" {
+    let cards = sample_cards()
+    for (label, title, text) in [("struct", "shapes.Circle", "A circle."), ("", "x", ""), ("Гид", "Ünï çödé", "日本語"), ("fn", "a".repeat(400), "word ".repeat(200)), ("fn", "shapes.a_very_long_name_that_goes_on.and_on_and_on_for_ever.with_many_parts", "<b>&\"")] {
+        let read = image.decode(card_png(cards, label, title, text, false)?, image.Caps.default())?
+        assert read.w == 1200 && read.h == 630
+        // The ground is in the corners, so nothing reaches them.
+        for at in [0u64, 1199, 629 * 1200, 630 * 1200 - 1] { assert read.pixels[at * 4] == 255 }
+        // And there is something on it.
+        assert read.pixels.any({ byte => byte < 40 })
+    }
+}
+
+test "text is in lines that fit" {
+    let face = read_face(FONT_BOLD)
+    for text in ["a b", "one two three four five six seven", "shapes.a_very_long_name.with_parts", "W".repeat(90), "é".repeat(90), " "] {
+        for most in [1u64, 3u64] {
+            let lines = shorten(face, wrap(face, text, 56.0, 400.0), most, 56.0, 400.0)
+            assert lines.len() <= most
+            for line in lines { assert width_of(face, line, 56.0) <= 400.0 }
+        }
+    }
+    assert wrap(face, "one two", 56.0, 4000.0) == ["one two"]
+    assert wrap(face, "", 56.0, 400.0).is_empty()
+}
+
+test "the font moves pairs of letters, and knows what it cannot draw" {
+    let face = read_face(FONT_BOLD)
+    assert width_of(face, "To", 100.0) < width_of(face, "T", 100.0) + width_of(face, "o", 100.0)
+    assert can_draw(face, "Router.get<T>")
+    assert !can_draw(face, "日本")
+    assert !can_draw(face, "")
+}
+
+test "a picture with too many colors for a palette has none" {
+    let pixels: Vec<u8> = []
+    for i in 0..300u64 { for byte in [(i % 256).to_u8(), (i / 256).to_u8(), 0u8, 255u8] { pixels.push(byte) } }
+    assert palette_png(pixels, 300, 1) is .None
+    let png = palette_png(pixels[..256 * 4], 256, 1) ?? []
+    let read = image.decode(png, image.Caps.default())?
+    assert read.pixels == pixels[..256 * 4].to_vec()
+}
+
+test "colors of CSS become those of a picture" {
+    assert hex_color("#07C")? == "#0077cc"
+    assert hex_color(" rgb(1, 2, 255) ")? == "#0102ff"
+    assert hex_color("oklch(1 0 0)")? == "#ffffff"
+    assert hex_color("black")? == "#000000"
+    let refusal = try {
+        let _ = hex_color("var(--x)")?
+        ""
+    } catch { Refusal { message } => message }
+    assert refusal.contains("cards = false")
+}

@@ -1,4 +1,11 @@
 # See docs/configuration.md.
 url = "https://blud.bloodpkgs.org"
 branch = "main"
+organization = { text = "Ryuz Corp", href = "https://ryuzcorp.com/" }
 links = [{ text = "Ryuz Corp", href = "https://ryuzcorp.com/" }]
+
+[agents]
+notes = """
+Use blud to make the documentation site of a project in the Blood language: a reference of its packages, its README, guides and examples.
+Install it with `mise use -g github:ryuzcorp/blud`, run `blud build PROJECT`, and look in `PROJECT/site`. Options are in `blud.toml`, which `blud init` writes.
+"""

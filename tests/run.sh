@@ -43,6 +43,11 @@ has "agents get Markdown" site/api/shapes/struct.Circle.md 'pub struct Circle'
 has "and a list" site/llms.txt api/shapes/struct.Circle.md
 
 "$blud" build "$work/project" -o "$work/site" --public --title 'A & B' --url https://example.com/docs >/dev/null || fail "builds again in the same folder"
+has "a page has a picture for shared links" site/api/shapes/struct.Circle.html '<meta property="og:image" content="https://example.com/docs/og/api/shapes/struct.Circle.png">'
+has "and says what it is" site/api/shapes/struct.Circle.html '"@type":"APIReference"'
+has "agents get a skill" site/skill.md 'name: a-b'
+has "and all pages as one text" site/llms-full.txt 'Page: https://example.com/docs/api/shapes/struct.Circle.md'
+if [[ -e $work/site/robots.txt ]]; then fail "robots.txt is for the root of a host"; else ok "robots.txt is for the root of a host"; fi
 hasnt "--public hides what is private in an app" site/assets/search.js draw.line
 has "--title names the site" site/index.html 'A &amp; B'
 has "--url makes a sitemap" site/sitemap.xml https://example.com/docs/api/shapes/struct.Circle.html
@@ -56,7 +61,6 @@ description = "All of it."
 out = "public"
 exclude = ["shapes/src/solid.blood"]
 source = false
-agents = false
 repository = "https://github.com/you/mine"
 branch = "main"
 logo = { light = "docs/logo.svg", dark = "docs/night.svg", text = "" }
@@ -65,6 +69,7 @@ banner = "New: the [start](docs/start.md)"
 links = [{ text = "Circle", href = "shapes.Circle" }, { text = "Blog", href = "https://example.com" }]
 image = "docs/logo.svg"
 url = "https://example.com"
+organization = { text = "You, Inc.", href = "https://you.example" }
 redirects = { "begin" = "docs/start.md#a-heading", "/old/circle/" = "shapes.Circle" }
 css = "docs/own.css"
 head = "docs/head.html"
@@ -72,6 +77,9 @@ head = "docs/head.html"
 text = "(c) you"
 links = [{ text = "License", href = "LICENSE" }]
 credit = false
+[agents]
+notes = "Use it for areas."
+training = false
 [theme]
 accent = { light = "teal", dark = "#6bf" }
 mode = "dark"
@@ -82,7 +90,9 @@ TOML
 echo '<svg xmlns="http://www.w3.org/2000/svg"/>' | tee "$work/own/docs/logo.svg" >"$work/own/docs/night.svg"
 echo '.mine { color: red }' >"$work/own/docs/own.css"
 echo '<meta name="mine" content="1">' >"$work/own/docs/head.html"
-printf '\n![A drawing](logo.svg)\n' >>"$work/own/docs/more/../start.md"
+printf '\n![A drawing](logo.svg)\n' >>"$work/own/docs/start.md"
+printf -- '---\ntitle: Pictured\nimage: logo.svg\n---\nText.\n' >"$work/own/docs/pictured.md"
+printf -- '---\ntitle: Secret\nnoindex: true\n---\nText.\n' >"$work/own/docs/secret.md"
 "$blud" build "$work/own" >/dev/null || fail "builds with a blud.toml"
 if python3 tests/site.py "$work/own/public"; then ok "a site with a blud.toml"; else fail "a site with a blud.toml"; fi
 has "a logo for each theme" own/public/index.html 'class="logo on-dark" src="assets/logo-dark.svg"'
@@ -99,8 +109,14 @@ has "CSS of its own" own/public/assets/blud.css '.mine { color: red }'
 has "colors of its own" own/public/assets/blud.css '--link: #115e59'
 hasnt "no credit" own/public/index.html 'Made with'
 hasnt "what is excluded is left out" own/public/assets/search.js Cube
-for file in src llms.txt index.md; do if [[ -e $work/own/public/$file ]]; then fail "$file is off"; else ok "$file is off"; fi; done
-"$blud" build "$work/own" -o "$work/named" --title Other >/dev/null && has "an option goes before the file" named/index.html '<title>Other</title>'
+has "a guide with an image of its own" own/public/guide/pictured.html '<meta property="og:image" content="https://example.com/files/docs/logo.svg">'
+has "robots.txt says what is allowed" own/public/robots.txt 'ai-train=no'
+has "a guide that nobody should find" own/public/guide/secret.html '<meta name="robots" content="noindex">'
+for file in sitemap.xml llms.txt llms-full.txt pages.json skill.md; do hasnt "it is not in $file" "own/public/$file" secret; done
+has "the publisher" own/public/guide/start.html '"name":"You, Inc."'
+has "notes for agents" own/public/llms.txt 'Use it for areas.'
+if [[ -e $work/own/public/src ]]; then fail "src is off"; else ok "src is off"; fi
+"$blud" build "$work/own" -o "$work/named" --title Other >/dev/null && has "an option goes before the file" named/index.html '<title>Other: All of it</title>'
 echo 'titel = "x"' >"$work/own/blud.toml"
 refuses "a wrong name" "there is no option titel" "$blud" build "$work/own"
 echo 'title = ' >"$work/own/blud.toml"
@@ -108,6 +124,12 @@ refuses "no TOML" "blud.toml:1:" "$blud" build "$work/own"
 echo 'links = [{ text = "x", href = "docs/nope.md" }]' >"$work/own/blud.toml"
 refuses "a link to nowhere" "leads nowhere" "$blud" build "$work/own"
 
+printf 'url = "https://example.com"\nagents = false\ncards = false\n' >"$work/own/blud.toml"
+"$blud" build "$work/own" >/dev/null || fail "builds without files for agents"
+for file in llms.txt index.md skill.md pages.json .well-known og; do if [[ -e $work/own/site/$file ]]; then fail "$file is off"; else ok "$file is off"; fi; done
+if python3 tests/site.py "$work/own/site"; then ok "a site without them"; else fail "a site without them"; fi
+printf 'url = "https://example.com"\ntheme.accent = "var(--x)"\n' >"$work/own/blud.toml"
+refuses "a color that no picture can have" "cards = false" "$blud" build "$work/own"
 echo 'redirects = { "guide/start" = "README.md" }' >"$work/own/blud.toml"
 refuses "a redirect in place of a page" "cannot be a redirect" "$blud" build "$work/own"
 

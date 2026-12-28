@@ -20,6 +20,8 @@ pub struct Site {
     images: Set<str>
     /// For each namespace, the navigation of its pages, which are all in one folder.
     navigation: Map<str, str>
+    /// What the pictures of the pages have in common.
+    cards: Cards = Cards {}
 }
 
 priv fn site_project(site: Site) -> view Project { site.project }

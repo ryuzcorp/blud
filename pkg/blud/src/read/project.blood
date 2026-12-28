@@ -50,6 +50,12 @@ priv fn read_files(root: str, config: Config) -> Project needs { std.sys.Fs, std
     if !config.examples.is_empty() { project.examples = read_examples(root, config.examples)? }
     project.repository = read_repository(root, config.repository)
     project.images = read_images(project)?
+    for guide in project.guides {
+        if guide.image.is_empty() || guide.image.starts_with("https://") { continue }
+        if guide.image.starts_with("..") || !std.sys.Fs.exists(std.path.join(root, guide.image))? { fail Refusal { message: "${guide.file}: there is no image ${guide.image}" } }
+        if !project.images.contains(guide.image) { project.images.push(guide.image.clone()) }
+    }
+    project.dates = read_dates(root)
     if !config.css.is_empty() { project.css = read_text(std.path.join(root, config.css))? }
     if !config.head.is_empty() { project.head = read_text(std.path.join(root, config.head))? }
     for path in [config.logo.light.clone(), config.logo.dark.clone(), config.icon.clone(), config.image.clone()] {

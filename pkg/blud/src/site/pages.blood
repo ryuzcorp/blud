@@ -53,6 +53,7 @@ priv fn home_page(site: Site) -> Page {
     Page {
         path: "index.html",
         title: project.title.clone(),
+        date: date_of(site, ["README.md"]),
         summary: summary,
         headings: headings,
         body: std.text.from_utf8_lossy(body),
@@ -60,17 +61,24 @@ priv fn home_page(site: Site) -> Page {
     }
 }
 
+/// The first sentence of a package or namespace. Many begin with their name, as in "`shapes`: areas of things.", which stands next to it.
+priv fn about(name: str, doc: str) -> str {
+    let summary = summary_of(doc)
+    let rest = summary.strip_prefix("$name: ") ?? return summary
+    if rest.is_empty() || rest.byte(0) >= 128 { rest } else { "${rest[..1].clone().upper()}${rest[1..]}" }
+}
+
 /// One sentence on the whole project.
 priv fn home_summary(project: Project) -> str {
     if !project.config.description.is_empty() { return project.config.description.clone() }
-    for package in project.packages { if package.name == project.title && !package.doc.is_empty() { return summary_of(package.doc) } }
+    for package in project.packages { if package.name == project.title && !package.doc.is_empty() { return about(package.name, package.doc) } }
     if !project.readme.is_empty() { return summary_of(project.readme) }
-    if project.packages.len() == 1 { summary_of(project.packages[0].doc) } else { "" }
+    if project.packages.len() == 1 { about(project.packages[0].name, project.packages[0].doc) } else { "" }
 }
 
 priv fn namespace_summary(project: Project, name: str) -> str {
-    for package in project.packages { if package.name == name && !package.doc.is_empty() { return summary_of(package.doc) } }
-    for file in project.file_docs { if file.space == name && !file.doc.is_empty() { return summary_of(file.doc) } }
+    for package in project.packages { if package.name == name && !package.doc.is_empty() { return about(name, package.doc) } }
+    for file in project.file_docs { if file.space == name && !file.doc.is_empty() { return about(name, file.doc) } }
     ""
 }
 
@@ -86,6 +94,8 @@ priv fn guide_page(site: Site, at: u64) -> Page {
     body.push_str("<div class=\"prose\">\n")
     write_prose(site, guide.text, TextPlace { page: path.clone(), space: project.title.clone(), file: guide.file.clone() }, mut headings, mut body)
     body.push_str("</div>\n")
+    let date = date_of(site, [guide.file.clone()])
+    if !date.is_empty() { body.push_str("<p class=\"edit\">Last changed on <time datetime=\"$date\">$date</time></p>\n") }
     if guide.has_edit && !project.config.branch.is_empty() && project.repository.url.contains("//github.com/") {
         body.push_str("<p class=\"edit\"><a href=\"${escaped("${project.repository.url}/edit/${project.config.branch}/${guide.file}")}\">Edit this page</a></p>\n")
     }
@@ -98,6 +108,10 @@ priv fn guide_page(site: Site, at: u64) -> Page {
     Page {
         path: path,
         title: guide.title.clone(),
+        label: guide.group.clone(),
+        image: guide.image.clone(),
+        is_hidden: guide.is_hidden,
+        date,
         summary: if guide.summary.is_empty() { summary_of(guide.text) } else { guide.summary.clone() },
         crumbs: [Crumb { text: guide.group.clone(), href: "guide/${project.guides[0].path}.html" }, Crumb { text: guide.title.clone(), href: "" }],
         headings: headings,
@@ -165,6 +179,8 @@ priv fn example_page(site: Site, example: Example) -> Page {
     Page {
         path: path,
         title: example.name.clone(),
+        label: "example",
+        date: date_of(site, [file.path.clone() for file in example.files]),
         summary: example_summary(example),
         crumbs: [Crumb { text: "Examples", href: "examples/index.html" }, Crumb { text: example.name.clone(), href: "" }],
         headings: headings,
@@ -172,3 +188,6 @@ priv fn example_page(site: Site, example: Example) -> Page {
         markdown: std.text.from_utf8_lossy(markdown),
     }
 }
+
+/// The day of the last change of some files, or "".
+priv fn date_of(site: Site, files: [str]) -> str { newest([site.project.dates.lookup(file) ?? "" for file in files]) }

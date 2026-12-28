@@ -26,9 +26,15 @@ importers:
       esbuild:
         specifier: 0.28.2
         version: 0.28.2
+      geist:
+        specifier: 1.10.0
+        version: 1.10.0
       ilha:
         specifier: 0.17.4
         version: 0.17.4(effect@4.2.2)
+      opentype.js:
+        specifier: 2.0.2
+        version: 2.0.2
       typescript:
         specifier: 5.9.2
         version: 5.9.2
@@ -215,10 +221,22 @@ packages:
     engines: {node: '>=18'}
     hasBin: true
 
+  geist@1.10.0:
+    resolution: {integrity: sha512-se//HRh8eqvCv5jtWppNgmtAegg9tDHEfLJJcd7uJTDD0PLNwD3HcLQISGXzksmKGEEqSOK2mAxU3foHLI1fjQ==}
+    peerDependencies:
+      next: '>=13.2.0'
+    peerDependenciesMeta:
+      next:
+        optional: true
+
   ilha@0.17.4:
     resolution: {integrity: sha512-ZnsOwBoPj9T63AfObw6R0C+2o+9nh2F0kvSqnzNVJaOF4DsEdYIZEqNU/tkkf7j+HpUlsrdhmRBV5/6CP0jhiw==}
     peerDependencies:
       effect: ^4.1.0
+
+  opentype.js@2.0.2:
+    resolution: {integrity: sha512-LliKRkSHBh8+muxnIv+d+C09WDH8KOJWttdsbRDpekgfSet0KkhbVVFPci+W8D+ijV52VhPvTipL+6FuYL0F+w==}
+    hasBin: true
 
   styleq@0.2.1:
     resolution: {integrity: sha512-L0TR0NQb+X4/ktDEKmjWyp27gla+LUYi/by5k5SjKXf6/pvZP7wbwEB5J+tqxdFVPgzbsuz+d4RTScO/QZquBw==}
@@ -355,9 +373,13 @@ snapshots:
       '@esbuild/win32-ia32': 0.28.2
       '@esbuild/win32-x64': 0.28.2
 
+  geist@1.10.0: {}
+
   ilha@0.17.4(effect@4.2.2):
     dependencies:
       effect: 4.2.2
+
+  opentype.js@2.0.2: {}
 
   styleq@0.2.1: {}
 

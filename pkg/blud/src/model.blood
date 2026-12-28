@@ -107,6 +107,10 @@ pub struct Guide {
     order: u64 = 1_000_000
     /// `edit: false` of its front matter is for a file that is not in the repository, such as one that a script writes.
     has_edit: bool = true
+    /// `image` of its front matter: what shared links show, as a web address or relative to the root of the project.
+    image: str = ""
+    /// `noindex: true` of its front matter keeps it out of search engines and out of what agents get.
+    is_hidden: bool = false
     /// Without the front matter.
     text: str
     /// Relative to the root of the project.
@@ -159,6 +163,10 @@ pub struct Config {
     has_source: bool = true
     /// Markdown pages and llms.txt.
     has_agents: bool = true
+    /// Markdown for agents on when and how to use the project.
+    notes: str = ""
+    /// Whether models may learn from the site.
+    has_training: bool = true
     repository: str = ""
     /// For links that edit a guide.
     branch: str = ""
@@ -166,8 +174,12 @@ pub struct Config {
     /// `.None` is the title, and "" nothing but the logo.
     logo_text: Option<str> = .None
     icon: str = ""
-    /// What shared links show.
+    /// What links to the start page show, and links to pages without a picture of their own.
     image: str = ""
+    /// A picture for each page, drawn by blud.
+    has_cards: bool = true
+    /// Who publishes the site: a name and a web address.
+    organization: Link = Link { text: "", href: "" }
     /// Markdown.
     banner: str = ""
     links: Vec<Link> = []
@@ -203,6 +215,8 @@ pub struct Project {
     head: str = ""
     /// Images that a README, a guide or an example names, relative to the root of the project.
     images: Vec<str> = []
+    /// The day each file last changed. See `read_dates`.
+    dates: Map<str, str> = Map.new()
     /// By name. Empty until `read_items`.
     items: Vec<Item> = []
 }
@@ -232,6 +246,14 @@ pub struct Page {
     /// From the root of the site: `api/bxum/struct.Router.html`.
     path: str
     title: str
+    /// What it is, in a word: the kind of an item, or the group of a guide. In its picture it is above the title.
+    label: str = ""
+    /// The picture of its own, as in `Guide.image`.
+    image: str = ""
+    /// Kept out of search engines.
+    is_hidden: bool = false
+    /// The day it last changed, or "".
+    date: str = ""
     /// Plain text, for `<meta name="description">`, the search and llms.txt.
     summary: str = ""
     crumbs: Vec<Crumb> = []

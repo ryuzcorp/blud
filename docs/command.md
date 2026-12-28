@@ -1,7 +1,7 @@
 ---
 title: The command
 description: The options of blud build, and blud init.
-order: 5
+order: 6
 ---
 
 ```sh

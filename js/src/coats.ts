@@ -5,6 +5,7 @@ import { alert, alertTitle } from "coatx/alert";
 import { badge } from "coatx/badge";
 import { breadcrumbItem, breadcrumbLink, breadcrumbList, breadcrumbPage, breadcrumbSeparator } from "coatx/breadcrumb";
 import { button } from "coatx/button";
+import { buttonGroup } from "coatx/button-group";
 import { card, cardDescription, cardTitle } from "coatx/card";
 import { command, commandEmpty, commandGroup, commandGroupHeading, commandInput, commandInputWrapper, commandItem, commandList } from "coatx/command";
 import { dialogBackdrop, dialogContent } from "coatx/dialog";
@@ -12,6 +13,7 @@ import { drawerBackdrop, drawerContent } from "coatx/drawer";
 import { empty, emptyDescription, emptyTitle } from "coatx/empty";
 import { item, itemActions, itemDescription, itemGroup, itemTitle } from "coatx/item";
 import { kbd } from "coatx/kbd";
+import { menuContent, menuItem } from "coatx/menu";
 import { pagination } from "coatx/pagination";
 import { segmentedControl, segmentedControlItem } from "coatx/segmented-control";
 import { separator } from "coatx/separator";
@@ -73,6 +75,10 @@ export const coats: Record<string, string> = {
   ".crumbs li + li::before": breadcrumbSeparator(),
   ".crumbs a": breadcrumbLink(),
   ".crumbs [aria-current]": breadcrumbPage(),
+  ".actions": buttonGroup(),
+  ".action": button({ variant: "outline", size: "sm" }),
+  ".action-menu": menuContent(),
+  ".action-item": menuItem(),
   ".meta": muted(),
   ".lead": lead(),
   ".kind": badge({ variant: "secondary" }),

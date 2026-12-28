@@ -1,0 +1,269 @@
+/// The pictures that shared links show, one for each page: its title and first sentence, below the name of the project. blud draws them
+/// itself, with the outlines of a font that it has in it, so a build needs neither a browser nor the network.
+namespace blud
+
+/// What the sites that show them ask for.
+priv const CARD_WIDTH: u64 = 1200
+priv const CARD_HEIGHT: u64 = 630
+priv const CARD_EDGE: f64 = 80.0
+priv const LOGO_HEIGHT: u64 = 56
+
+pub struct Glyph {
+    /// In thousandths of the size of the text.
+    advance: f64
+    /// The outline, as in SVG.
+    path: str
+}
+
+/// A font. Lengths are in thousandths of the size of the text.
+pub struct Face {
+    glyphs: Map<u32, Glyph> = Map.new()
+    /// How much closer the second of two characters is, by `pair_of` them.
+    kerns: Map<u64, f64> = Map.new()
+}
+
+/// What all pictures of a site have in common.
+pub struct Cards {
+    is_on: bool = false
+    bold: Face = Face {}
+    regular: Face = Face {}
+    /// Colors as in SVG: behind everything, of the title, of the other text, and of the word above the title.
+    ground: str = ""
+    ink: str = ""
+    quiet: str = ""
+    accent: str = ""
+    /// Straight RGBA, `LOGO_HEIGHT` high. Empty without a logo.
+    logo: Vec<u8> = []
+    logo_width: u64 = 0
+    /// What is next to the logo, and at the bottom on both sides.
+    name: str = ""
+    address: str = ""
+    repository: str = ""
+}
+
+/// Reads the font and the logo. Pictures are on only if the site has a URL, because links to them have to be whole.
+priv fn read_cards(project: Project) -> Cards needs { std.sys.Fs } fails { Refusal, std.sys.IoError } {
+    let config = project.config
+    if !config.has_cards || config.url.is_empty() { return Cards {} }
+    let is_dark = config.mode == "dark"
+    let accent = if is_dark { config.accent.dark.clone() } else { config.accent.light.clone() }
+    let cards = Cards {
+        is_on: true,
+        bold: read_face(FONT_BOLD),
+        regular: read_face(FONT_REGULAR),
+        ground: if is_dark { "#0a0a0a" } else { "#ffffff" },
+        ink: if is_dark { "#fafafa" } else { "#0a0a0a" },
+        quiet: if is_dark { "#a1a1a1" } else { "#666666" },
+        accent: hex_color(if !accent.is_empty() { accent } else if is_dark { "#ff8080" } else { "#a3161f" })?,
+        name: config.logo_text.clone() ?? project.title.clone(),
+        address: host_of(config.url),
+        repository: slug_of(project.repository.url),
+    }
+    let logo = if is_dark { config.logo.dark.clone() } else { config.logo.light.clone() }
+    if !logo.is_empty() {
+        let drawn = read_logo_pixels(std.sys.Fs.read(std.path.join(project.root, logo))?, logo)?
+        cards.logo_width = drawn.w.to_u64()
+        cards.logo = move drawn.pixels
+    }
+    cards
+}
+
+/// `docs.example.com/shapes` of a URL.
+priv fn host_of(url: str) -> str {
+    let rest = url[(url.find("://") ?? 0) + 3..].clone()
+    rest.strip_suffix("/") ?? rest
+}
+
+/// `ryuzcorp/blud` of its address on GitHub.
+priv fn slug_of(repository: str) -> str {
+    let rest = host_of(if repository.is_empty() { "://" } else { repository })
+    if (try rest.find("/")) is .Ok(at) { rest[at + 1..].clone() } else { "" }
+}
+
+/// Any color that `blud.toml` may have, as `#rrggbb`.
+priv fn hex_color(written: str) -> str fails { Refusal } {
+    let text = written.trim().lower()
+    let found = color.parse_hex(text) ?? color.parse_rgb(text) ?? color.parse_oklch(text) ?? color.lookup_named(text) ??
+        fail wrong("theme.accent", "is \"$written\", which blud cannot draw in the pictures of shared links. Use #rrggbb, rgb() or oklch(), or cards = false")
+    let out: Vec<u8> = b"#".to_vec()
+    let digits: [u8] = "0123456789abcdef"
+    for shift in [28u32, 24u32, 20u32, 16u32, 12u32, 8u32] { out.push(digits[((found >> shift) & 15).to_u64()]) }
+    std.text.from_utf8_lossy(out)
+}
+
+priv fn read_logo_pixels(bytes: [u8], path: str) -> image.Image fails { Refusal } {
+    let message = "$CONFIG_FILE: blud cannot draw $path in the pictures of shared links. Use an SVG, PNG, JPEG or WebP file, or cards = false"
+    if path.lower().ends_with(".svg") {
+        let drawn = try { svg.render(bytes, 0, LOGO_HEIGHT)? } catch { _ => fail Refusal { message } }
+        return image.Image { w: drawn.width.to_u32(), h: drawn.height.to_u32(), pixels: move drawn.pixels }
+    }
+    try {
+        let read = image.decode(bytes, image.Caps.default())?
+        let height = LOGO_HEIGHT.to_u32()
+        image.resize(read, std.num.max(read.w * height / std.num.max(read.h, 1), 1), height)?
+    } catch { _ => fail Refusal { message } }
+}
+
+/// See js/fonts.ts for the lines of `text`.
+priv fn read_face(text: str) -> Face {
+    let face = Face {}
+    for line in text.lines() {
+        let first = line.split_once(" ") ?? continue
+        let second = first.after.split_once(" ") ?? continue
+        if first.before == "k" {
+            let last = second.after.split_once(" ") ?? continue
+            let moved = std.text.parse_i64(last.after) ?? continue
+            face.kerns.insert(pair_of(std.text.parse_u64(second.before) ?? 0, std.text.parse_u64(last.before) ?? 0), moved.to_f64())
+        } else {
+            let code = std.text.parse_u64(first.before) ?? continue
+            face.glyphs.insert(code.to_u32(), Glyph { advance: (std.text.parse_u64(second.before) ?? 0).to_f64(), path: second.after.clone() })
+        }
+    }
+    face
+}
+
+priv fn pair_of(left: u64, right: u64) -> u64 { left * 65536 + right }
+
+/// Whether the font has all of its characters.
+priv fn can_draw(face: Face, text: str) -> bool {
+    for char: u32 in text.chars() { if !face.glyphs.contains(char) { return false } }
+    !text.is_empty()
+}
+
+priv fn width_of(face: Face, text: str, size: f64) -> f64 {
+    let width: f64 = 0.0
+    let before: u32 = 0
+    for char: u32 in text.chars() {
+        let glyph = face.glyphs.get_view(char) ?? continue
+        width += glyph.advance + (face.kerns.lookup(pair_of(before.to_u64(), char.to_u64())) ?? 0.0)
+        before = char
+    }
+    width * size / 1000.0
+}
+
+/// Lines of at most `width`. A line ends after a space, or after what joins the parts of a name.
+priv fn wrap(face: Face, text: str, size: f64, width: f64) -> Vec<str> {
+    let lines: Vec<str> = []
+    let line = ""
+    let start: u64 = 0
+    let bytes: [u8] = text
+    for at in 0..bytes.len {
+        let is_end = at + 1 == bytes.len || bytes[at] == ' ' || bytes[at] == '.' || bytes[at] == '_' || bytes[at] == '/' || bytes[at] == '-'
+        if !is_end { continue }
+        let piece = text[start..at + 1].clone()
+        if !line.is_empty() && width_of(face, "$line$piece".trim_end(), size) > width {
+            lines.push(line.trim_end())
+            line = piece
+        } else { line = "$line$piece" }
+        start = at + 1
+    }
+    if !line.is_empty() { lines.push(line.trim_end()) }
+    lines
+}
+
+/// The first `most` lines, of which the last ends in `…` if there is more, and none of which is wider than `width`.
+priv fn shorten(face: Face, move lines: Vec<str>, most: u64, size: f64, width: f64) -> Vec<str> {
+    let is_cut = lines.len() > most
+    lines.truncate(most)
+    for i in 0..lines.len() {
+        let is_last = is_cut && i + 1 == lines.len()
+        if !is_last && width_of(face, lines[i], size) <= width { continue }
+        let kept = lines[i].clone()
+        while !kept.is_empty() && width_of(face, "${kept}…", size) > width { kept = drop_last(kept) }
+        lines[i] = "${kept.trim_end().strip_suffix(",") ?? kept.trim_end()}…"
+    }
+    lines
+}
+
+/// Without its last character, which may be several bytes.
+priv fn drop_last(text: str) -> str {
+    let bytes: [u8] = text
+    let end = bytes.len - 1
+    while end > 0 && (bytes[end] & 0xc0) == 0x80 { end -= 1 }
+    text[..end].clone()
+}
+
+/// `y` is the line that the letters stand on.
+priv fn write_text_line(face: Face, text: str, x: f64, y: f64, size: f64, fill: str, mut out: Vec<u8>) {
+    out.push_str("<g fill=\"$fill\" transform=\"translate($x $y) scale(${size / 1000.0})\">")
+    let at: f64 = 0.0
+    let before: u32 = 0
+    for char: u32 in text.chars() {
+        let glyph = face.glyphs.get_view(char) ?? continue
+        at += face.kerns.lookup(pair_of(before.to_u64(), char.to_u64())) ?? 0.0
+        out.push_str("<path transform=\"translate($at 0)\" d=\"")
+        out.push_str(glyph.path)
+        out.push_str("\"/>")
+        at += glyph.advance
+        before = char
+    }
+    out.push_str("</g>\n")
+}
+
+/// The picture without its logo, as SVG. `label` is the word above the title, and `text` the sentence below it. Each may be "".
+priv fn card_svg(cards: Cards, label: str, title: str, text: str, is_home: bool) -> str {
+    let out: Vec<u8> = Vec.with_capacity(65_536)
+    let width = CARD_WIDTH.to_f64() - 2.0 * CARD_EDGE
+    out.push_str("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 $CARD_WIDTH $CARD_HEIGHT\"><rect width=\"$CARD_WIDTH\" height=\"$CARD_HEIGHT\" fill=\"${cards.ground}\"/>\n")
+    // The start page has the name as its title.
+    if !is_home {
+        let x = if cards.logo.is_empty() { CARD_EDGE } else { CARD_EDGE + cards.logo_width.to_f64() + 20.0 }
+        write_text_line(cards.bold, cards.name, x, 112.0, 34.0, cards.ink, mut out)
+    }
+    write_text_line(cards.regular, cards.address, CARD_EDGE, 566.0, 26.0, cards.quiet, mut out)
+    write_text_line(cards.regular, cards.repository, CARD_EDGE + width - width_of(cards.regular, cards.repository, 26.0), 566.0, 26.0, cards.quiet, mut out)
+
+    // As large as it fits, and a long one on several lines.
+    let size: f64 = if is_home { 132.0 } else { 88.0 }
+    let most: u64 = 1
+    if width_of(cards.bold, title, size) > width {
+        most = if wrap(cards.bold, title, 72.0, width).len() <= 2 { 2 } else { 3 }
+        size = if most == 2 { 72.0 } else { 56.0 }
+    }
+    let titles = shorten(cards.bold, wrap(cards.bold, title, size, width), most, size, width)
+    // A sentence in another script is left out, and not shown with gaps.
+    let texts: Vec<str> = if can_draw(cards.regular, text) { shorten(cards.regular, wrap(cards.regular, text, 32.0, width), if titles.len() == 1 { 3 } else { 2 }, 32.0, width) } else { [] }
+    let y: f64 = 478.0
+    let left = texts.len()
+    while left > 0 {
+        left -= 1
+        write_text_line(cards.regular, texts[left], CARD_EDGE, y, 32.0, cards.quiet, mut out)
+        y -= 44.0
+    }
+    if !texts.is_empty() { y -= 20.0 }
+    left = titles.len()
+    while left > 0 {
+        left -= 1
+        write_text_line(cards.bold, titles[left], CARD_EDGE, y, size, cards.ink, mut out)
+        y -= size * 1.12
+    }
+    if can_draw(cards.bold, label) { write_text_line(cards.bold, label, CARD_EDGE, y + size * 0.4 - 28.0, 28.0, cards.accent, mut out) }
+    out.push_str("</svg>\n")
+    std.text.from_utf8_lossy(out)
+}
+
+/// The picture as a PNG file.
+priv fn card_png(cards: Cards, label: str, title: str, text: str, is_home: bool) -> Vec<u8> fails { Refusal } {
+    try {
+        let drawn = svg.render(card_svg(cards, label, title, text, is_home), CARD_WIDTH, CARD_HEIGHT)?
+        place_logo(cards, mut drawn.pixels)
+        match palette_png(drawn.pixels, CARD_WIDTH, CARD_HEIGHT) {
+            .Some(png) => png,
+            // A logo with many colors.
+            .None => image.png_encode(image.Image { w: CARD_WIDTH.to_u32(), h: CARD_HEIGHT.to_u32(), pixels: move drawn.pixels })?,
+        }
+    } catch { _ => fail Refusal { message: "cannot draw the picture of $title" } }
+}
+
+priv fn place_logo(cards: Cards, mut pixels: Vec<u8>) {
+    if cards.logo.is_empty() { return }
+    let edge = CARD_EDGE.to_u64()
+    for y in 0..LOGO_HEIGHT {
+        for x in 0..std.num.min(cards.logo_width, CARD_WIDTH - 2 * edge) {
+            let from = (y * cards.logo_width + x) * 4
+            let to = ((y + 72) * CARD_WIDTH + x + edge) * 4
+            let alpha = cards.logo[from + 3].to_u64()
+            for i in 0..3 { pixels[to + i] = ((cards.logo[from + i].to_u64() * alpha + pixels[to + i].to_u64() * (255 - alpha) + 127) / 255).to_u8() }
+        }
+    }
+}

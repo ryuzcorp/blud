@@ -37,6 +37,8 @@ priv fn item_page(site: Site, item: Item) -> Page {
     Page {
         path,
         title: item.name.clone(),
+        label: item.kind.word(),
+        date: date_of(site, [item.file.clone()]),
         summary: site.summaries[at].clone(),
         crumbs: [Crumb { text: space_title(item.space), href: space_page(item.space) }, Crumb { text: item.short().to_owned(), href: "" }],
         headings,

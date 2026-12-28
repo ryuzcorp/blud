@@ -15,7 +15,9 @@
     "coatx": "0.1.0-beta.3",
     "effect": "4.2.2",
     "esbuild": "0.28.2",
+    "geist": "1.10.0",
     "ilha": "0.17.4",
+    "opentype.js": "2.0.2",
     "typescript": "5.9.2"
   },
   "devEngines": {

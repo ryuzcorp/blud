@@ -8,7 +8,14 @@ priv enum Task { Home, Guide(u64), Examples, Example(u64), Namespace(u64), Item(
 /// What is left of a page once it is on the disk.
 priv struct Written {
     path: str
+    title: str = ""
+    /// `Page.label`, or `home`.
+    kind: str = ""
     summary: str = ""
+    date: str = ""
+    is_hidden: bool = false
+    /// Only if there are files for agents.
+    markdown: str = ""
     /// Why it is not there, or "".
     failure: str = ""
 }
@@ -21,8 +28,8 @@ priv struct Built {
 }
 
 /// Only these are blud's. What else is in the folder stays, such as `CNAME` or `.git`.
-priv const OURS: [str; 14] = ["api", "guide", "examples", "src", "files", "assets", "index.html", "index.md", "404.html", "llms.txt", "sitemap.xml", ".nojekyll",
-    "robots.txt", ".blud"]
+priv const OURS: [str; 21] = ["api", "guide", "examples", "src", "files", "assets", "og", "index.html", "index.md", "404.html", "llms.txt", "llms-full.txt", "pages.json",
+    "skill.md", "sitemap.xml", "robots.txt", ".nojekyll", ".well-known/agent-skills", ".well-known/ai-catalog.json", ".well-known/ard.json", ".blud"]
 
 /// Makes `out` ready: without the pages of the last build, which may be of things that are gone. A folder with files that blud did not
 /// make is refused, because `-o .` would otherwise remove a project's `src`. `redirects` are the pages that blud makes outside of its own
@@ -77,7 +84,7 @@ priv fn page_of(site: Site, task: Task) -> Page {
         .Namespace(i) => namespace_page(site, site_namespaces(site)[i]),
         .Item(i) => item_page(site, project.items[i]),
         .Source(i) => source_page(site, project.sources[i]),
-        .Missing => Page { path: "404.html", title: "Page not found", body: "<div class=\"empty\"><h1>Page not found</h1>\n<p>It may have moved. The search knows all pages.</p>\n<a href=\"index.html\">Start page</a></div>\n" },
+        .Missing => Page { path: "404.html", title: "Page not found", is_hidden: true, body: "<div class=\"empty\"><h1>Page not found</h1>\n<p>It may have moved. The search knows all pages.</p>\n<a href=\"index.html\">Start page</a></div>\n" },
     }
 }
 
@@ -98,12 +105,18 @@ priv fn write_page(site: Site, task: Task, out: str, url: str) -> Written needs 
     let html = frame(site, page)
     // It is shown in place of any page, so its links start at the site and not at the address.
     if task is .Missing { html = html.replace("<head>", "<head><base href=\"${escaped(url)}\">") }
+    let has_markdown = site.project.config.has_agents && !page.markdown.is_empty()
     let failure = try {
         put(std.path.join(out, page.path), html)?
-        if site.project.config.has_agents && !page.markdown.is_empty() { put(std.path.join(out, markdown_path(page.path)), page.markdown)? }
+        if has_markdown { put(std.path.join(out, markdown_path(page.path)), markdown_file(site, page))? }
+        if has_card(site, page) { put(std.path.join(out, card_path(page.path)), card_png(site.cards, page.label, page.title, page.summary, task is .Home)?)? }
         ""
-    } catch { std.sys.IoError { path, kind } => "cannot write $path: $kind" }
-    Written { path: page.path.clone(), summary: page.summary.clone(), failure: failure }
+    } catch {
+        std.sys.IoError { path, kind } => "cannot write $path: $kind",
+        Refusal { message } => message,
+    }
+    let kind = if task is .Home { "home" } else { page.label.clone() }
+    Written { path: page.path, title: page.title, kind, summary: page.summary, date: page.date, is_hidden: page.is_hidden || task is .Missing, markdown: if has_markdown { page.markdown } else { "" }, failure }
 }
 
 /// `Fs.write` would make a file that only its owner may read, and that is no use on a web server.
@@ -149,7 +162,10 @@ priv fn write_site(site: Site, out: str, url: str) -> Built needs { std.sys.Fs, 
     let folders: Set<str> = Set.new()
     for task in tasks { let _ = folders.insert(parent_of(path_of(site, task))) }
     for redirect in project.config.redirects { let _ = folders.insert(parent_of(redirect_path(redirect.text))) }
-    for folder in folders.items_view() { if !folder.is_empty() { std.sys.Fs.make_dir_all(std.path.join(out, folder))? } }
+    for folder in folders.items_view() {
+        if !folder.is_empty() { std.sys.Fs.make_dir_all(std.path.join(out, folder))? }
+        if site.cards.is_on { std.sys.Fs.make_dir_all(std.path.join(out, "og/$folder"))? }
+    }
     std.sys.Fs.make_dir_all(std.path.join(out, "assets"))?
 
     let written = std.tasks.par_map_dynamic<Task, Written>(tasks, 4, { task => write_page(site, task, out, url) })
@@ -162,14 +178,31 @@ priv fn write_site(site: Site, out: str, url: str) -> Built needs { std.sys.Fs, 
     put(std.path.join(out, "assets/blud.css"), "$THEME_CSS${theme_css(project.config)}${project.css}")?
     copy_files(project, out)?
     put(std.path.join(out, "assets/blud.js"), THEME_JS)?
-    if project.config.has_agents { put(std.path.join(out, "llms.txt"), llms_text(project, home_summary(project), entries, url))? }
+    if project.config.has_agents { write_for_agents(site, entries, written, out)? }
     // Without it GitHub Pages leaves out files, and takes longer.
     put(std.path.join(out, ".nojekyll"), "")?
     if !url.is_empty() {
-        let paths = [page.path.clone() for page in written if page.path != "404.html"]
-        put(std.path.join(out, "sitemap.xml"), sitemap(paths, url))?
+        put(std.path.join(out, "sitemap.xml"), sitemap(written, url))?
+        // Crawlers ask for it at the root of a host only.
+        if !host_of(url).contains("/") { put(std.path.join(out, "robots.txt"), robots_text(project.config))? }
     }
     Built { pages: written.len(), items: project.items.len() }
+}
+
+priv fn write_for_agents(site: Site, entries: [Entry], written: [Written], out: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    put(std.path.join(out, "llms.txt"), llms_text(site, entries))?
+    put(std.path.join(out, "llms-full.txt"), llms_full(site, written))?
+    put(std.path.join(out, "pages.json"), pages_json(site, written))?
+    // The rest is for who finds the site on the web, and has whole addresses in it.
+    if site.url.is_empty() { return }
+    let skill = skill_text(site)
+    let folder = std.path.join(out, ".well-known/agent-skills/${skill_name(site.project.title)}")
+    std.sys.Fs.make_dir_all(folder)?
+    put(std.path.join(out, "skill.md"), skill)?
+    put(std.path.join(folder, "SKILL.md"), skill)?
+    put(std.path.join(out, ".well-known/agent-skills/index.json"), skills_json(site, skill))?
+    // The second name is the older one.
+    for name in ["ard.json", "ai-catalog.json"] { put(std.path.join(out, ".well-known/$name"), catalog_json(site))? }
 }
 
 /// The logo, the icon and the preview, and the images of the pages.

@@ -1,0 +1,51 @@
+/// Writes PNG files with a palette. A picture of text has few colors, and is half the size that way.
+namespace blud
+
+/// The most that one byte for each pixel can name.
+priv const MOST_COLORS: u64 = 256
+
+/// `pixels` has four bytes for each, of which the last is not written: the picture is opaque. `.None` if it has too many colors.
+priv fn palette_png(pixels: [u8], width: u64, height: u64) -> Option<Vec<u8>> {
+    let rows: Vec<u8> = Vec.with_capacity((width + 1) * height)
+    let colors: Vec<u32> = []
+    let last: u32 = 0
+    let index: u8 = 0
+    for y in 0..height {
+        // Each row begins with its filter, which is none.
+        rows.push(0u8)
+        for x in 0..width {
+            let color = std.bytes.load_u32_be(pixels, (y * width + x) * 4)
+            if color != last || colors.is_empty() {
+                last = color
+                let at = colors.find_index({ one => one == color }) ?? colors.len()
+                if at == MOST_COLORS { return .None }
+                if at == colors.len() { colors.push(color) }
+                index = at.to_u8()
+            }
+            rows.push(index)
+        }
+    }
+    let out: Vec<u8> = b"\x89PNG\r\n\x1a\n".to_vec()
+    let head: Vec<u8> = []
+    push_u32(width, mut head)
+    push_u32(height, mut head)
+    // Eight bits for each pixel, which are a place in the palette.
+    head.push_bytes([8u8, 3u8, 0u8, 0u8, 0u8])
+    write_chunk("IHDR", head, mut out)
+    let palette: Vec<u8> = []
+    for color in colors { for shift in [24u32, 16u32, 8u32] { palette.push(((color >> shift) & 255).to_u8()) } }
+    write_chunk("PLTE", palette, mut out)
+    write_chunk("IDAT", std.compress.deflate.deflate_zlib_level(rows, 6), mut out)
+    write_chunk("IEND", [], mut out)
+    .Some(out)
+}
+
+priv fn write_chunk(name: str, data: [u8], mut out: Vec<u8>) {
+    push_u32(data.len, mut out)
+    let start = out.len()
+    out.push_str(name)
+    out.push_bytes(data)
+    push_u32(std.hash.crc32(out[start..]).to_u64(), mut out)
+}
+
+priv fn push_u32(value: u64, mut out: Vec<u8>) { for shift in [24u64, 16u64, 8u64, 0u64] { out.push(((value >> shift) & 255).to_u8()) } }

@@ -12,9 +12,10 @@ The site is in `path/to/project/site`: files with relative links that work on Gi
 - **A page for everything**: types with their methods and implementations, traits with who implements them, services with their layers, functions with what they need and how they fail. Types in declarations and names in comments are links.
 - **More than the reference**: your README, the guides in `docs/`, the projects in `examples/` and the highlighted source.
 - **A search over all of it** with Ctrl K, that also works from the disk.
-- **For agents too**: each page is there as Markdown, and `llms.txt` lists them.
+- **Easy to find**: a picture for each page that shared links show, structured data, a sitemap with dates, and descriptions everywhere.
+- **For agents too**: each page is there as Markdown, `llms.txt` lists them, and a skill tells agents how to use your project.
 - **Exact**: the names come from the Blood compiler, not from a guess at the syntax. A project that does not load gets no wrong documentation, but the compiler's message.
-- **Fast**: all of bxum, with 338 pages, takes 0.6 seconds, and 0.5 of these are the compiler. Blood's standard library and packages, with 15,853 pages, take under 6. A page is complete without JavaScript.
+- **Fast**: all of bxum, with 338 pages and a picture for each, takes 0.7 seconds, and 0.5 of these are the compiler. Blood's standard library and packages, with 15,825 pages, take 9. A page is complete without JavaScript.
 
 It needs Blood in the `PATH`, 0.0.22 or later, and nothing else. There are static binaries for Linux on x86-64 and arm64.
 
@@ -23,6 +24,7 @@ It needs Blood in the `PATH`, 0.0.22 or later, and nothing else. There are stati
 - [Get started](docs/start.md)
 - [Write documentation](docs/writing.md)
 - [Configuration](docs/configuration.md): title, logo, links, colors, fonts and your own CSS, in one `blud.toml`
+- [Be found](docs/found.md), by search engines, in shared links and by agents
 - [Publish](docs/publish.md), on GitHub Pages or anywhere else
 - [The command](docs/command.md)
 

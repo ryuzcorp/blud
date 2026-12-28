@@ -1,4 +1,4 @@
-/// The files that list the pages: for the search, for agents and for search engines.
+/// The files that list the pages: for the search and for search engines.
 namespace blud
 
 /// What the lists say of a page, or of a section of one.
@@ -32,46 +32,26 @@ priv fn search_script(entries: [Entry]) -> str {
     std.text.from_utf8_lossy(out)
 }
 
-/// `llms.txt` (https://llmstxt.org): the pages with a line on each, linked to their Markdown. `url` is that of the site, or "".
-priv fn llms_text(project: Project, summary: str, entries: [Entry], url: str) -> str {
-    let out: Vec<u8> = Vec.with_capacity(entries.len() * 128)
-    out.push_str("# ${project.title}\n")
-    if !summary.is_empty() { out.push_str("\n> $summary\n") }
-    out.push_str("\nEvery page is also there as Markdown: write `.md` for `.html` in its address.\n")
-    for (title, kinds) in [("Guides", "guide"), ("Namespaces", "namespace"), ("API", ""), ("Examples", "example")] {
-        let is_first = true
-        for entry in entries {
-            let is_listed = if kinds.is_empty() { entry.kind != "guide" && entry.kind != "namespace" && entry.kind != "example" } else { entry.kind == kinds }
-            // What is on the page of another item is in that page's Markdown.
-            if !is_listed || entry.href.contains("#") { continue }
-            if is_first { out.push_str("\n## $title\n\n") }
-            is_first = false
-            out.push_str("- [${entry.name}](")
-            out.push_str(url)
-            out.push_str(markdown_path(entry.href))
-            out.push(')')
-            if !entry.summary.is_empty() {
-                out.push_str(": ")
-                out.push_str(entry.summary)
-            }
-            out.push('\n')
-        }
-    }
-    std.text.from_utf8_lossy(out)
-}
-
 /// `sitemap.xml`. `url` ends in a slash.
-priv fn sitemap(paths: [str], url: str) -> str {
-    let out: Vec<u8> = Vec.with_capacity(paths.len() * 96)
+priv fn sitemap(written: [Written], url: str) -> str {
+    let out: Vec<u8> = Vec.with_capacity(written.len() * 128)
     out.push_str("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">\n")
-    for path in paths {
+    for page in written {
+        if page.is_hidden { continue }
         out.push_str("<url><loc>")
         escape_html(url, mut out)
-        escape_html(address(path), mut out)
-        out.push_str("</loc></url>\n")
+        write_href("", address(page.path), mut out)
+        out.push_str("</loc>")
+        if !page.date.is_empty() { out.push_str("<lastmod>${page.date}</lastmod>") }
+        out.push_str("</url>\n")
     }
     out.push_str("</urlset>\n")
     std.text.from_utf8_lossy(out)
+}
+
+/// `robots.txt`, with what the texts may be used for (https://contentsignals.org).
+priv fn robots_text(config: Config) -> str {
+    "User-agent: *\nContent-Signal: search=yes, ai-input=yes, ai-train=${if config.has_training { "yes" } else { "no" }}\nAllow: /\n\nSitemap: ${config.url}sitemap.xml\n"
 }
 
 /// The path of a page as a browser asks for it: that of a folder's index is the folder.

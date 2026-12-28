@@ -1,0 +1,26 @@
+/// When each file last changed, from Git.
+namespace blud
+
+/// The day of the last commit of each file, by its path from the root of the project. Empty without Git, and in a clone without the whole
+/// history, where every file would seem to be from its last commit.
+priv fn read_dates(root: str) -> Map<str, str> needs { std.sys.Process } {
+    if git(root, ["rev-parse", "--is-shallow-repository"]) != "false" { return Map.new() }
+    dates_in(git(root, ["-c", "core.quotePath=false", "log", "--format=%x01%cs", "--name-only", "--no-renames", "--relative", "--", "."]))
+}
+
+/// `log` has the newest commit first: a line with `\x01` and its day, and then the files it changed.
+priv fn dates_in(log: str) -> Map<str, str> {
+    let dates: Map<str, str> = Map.new()
+    let day = ""
+    for line in log.lines() {
+        if line.starts_with("\x01") { day = line[1..].clone() } else if !line.is_empty() && !dates.contains(line) { dates.insert(line.clone(), day.clone()) }
+    }
+    dates
+}
+
+/// The newest of some days, each as `2026-12-28`, or "".
+priv fn newest(days: [str]) -> str {
+    let found = ""
+    for day in days { if std.text.cmp(day, found) is .Greater { found = day.clone() } }
+    found
+}

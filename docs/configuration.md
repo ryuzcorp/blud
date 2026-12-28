@@ -42,7 +42,9 @@ An option that blud does not know, a value of the wrong kind, a file that is mis
 | `title` | the main package | The name in the header and in the titles of the pages. |
 | `description` | the first sentence of the package or README | For search engines, `llms.txt` and shared links. |
 | `url` | | Where the site will be. Adds a sitemap, canonical links and a 404 page. |
-| `image` | | The picture that shared links show, about 1200 by 630 pixels. It needs `url`. |
+| `image` | | What a link to the start page shows when it is shared, about 1200 by 630 pixels. It needs `url`. |
+| `cards` | `true` | A [picture for each page](found.md#shared-links) that shared links show. Without them they show `image`. |
+| `organization` | | Who publishes the site: `{ text = "You, Inc.", href = "https://example.com" }`. |
 | `repository` | what Git calls `origin` | Where the files are on the web. |
 | `branch` | | Adds "Edit this page" to guides, which edits this branch on GitHub. |
 
@@ -55,7 +57,9 @@ An option that blud does not know, a value of the wrong kind, a file that is mis
 | `docs` | `"docs"` | The folder with the [guides](writing.md#guides), or `false`. |
 | `examples` | `"examples"` | The folder with the examples, or `false`. |
 | `source` | `true` | Pages with the source. Without them, links to it go to the repository. |
-| `agents` | `true` | A Markdown page for each page, and `llms.txt`. |
+| `agents` | `true` | Markdown for each page, `llms.txt`, a skill and more [for agents](found.md#agents). |
+| `agents.notes` | | Markdown that tells agents when and how to use your project. |
+| `agents.training` | `true` | Whether models may learn from the site. It is a wish in `robots.txt`, and no lock. |
 | `redirects` | | Old addresses and where they lead: `{ "quickstart" = "docs/start.md" }`. |
 | `out` | `"site"` | Where the site is written. |
 

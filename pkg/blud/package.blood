@@ -8,5 +8,9 @@ Package {
         Dep { name: "md", source: .Blood, caps: [] },
         Dep { name: "syntax", source: .Blood, caps: [] },
         Dep { name: "toml", source: .Blood, caps: [] },
+        // For the pictures of shared links.
+        Dep { name: "svg", source: .Blood, caps: [] },
+        Dep { name: "image", source: .Blood, caps: [] },
+        Dep { name: "color", source: .Blood, caps: [] },
     ]
 }

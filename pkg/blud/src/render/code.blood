@@ -166,7 +166,8 @@ priv fn source_page(site: Site, source: Source) -> Page {
         out.push_str("</span>\n")
     }
     out.push_str("</code></pre></div>\n")
-    Page { path, title: source.path.clone(), body: std.text.from_utf8_lossy(out) }
+    // Search engines have the repository, and the reference is what should be found.
+    Page { path, title: source.path.clone(), is_hidden: true, body: std.text.from_utf8_lossy(out) }
 }
 
 /// A file or folder on the web, at the commit that the site is of.

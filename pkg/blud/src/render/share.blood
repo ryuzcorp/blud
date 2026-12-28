@@ -1,0 +1,133 @@
+/// What a page says of itself in its head, for search engines, shared links and agents.
+namespace blud
+
+/// The title in the tab and in search results. That of an item says what it is, because people search for that too.
+priv fn title_tag(site: Site, page: Page) -> str {
+    let title = site.project.title
+    if page.path == "index.html" {
+        let about = page.summary.strip_suffix(".") ?? page.summary.clone()
+        // Search engines cut off what is longer.
+        return if about.is_empty() || title.len() + about.len() > 65 { title.clone() } else { "$title: $about" }
+    }
+    let name = if page.path.starts_with("api/") { "${page.title} ${page.label}" } else { page.title.clone() }
+    if name == title { title.clone() } else { "$name - $title" }
+}
+
+/// Every page has one, also an item without a comment.
+priv fn description_of(site: Site, page: Page) -> str {
+    let title = site.project.title
+    if !page.summary.is_empty() { return page.summary.clone() }
+    if page.path == "index.html" { return "The documentation of $title." }
+    if page.path.starts_with("api/") { return "The ${page.label} ${page.title} of $title." }
+    "${page.title}, in the documentation of $title."
+}
+
+/// The address of a page on the web, or "" if the site has none.
+priv fn page_url(site: Site, page: Page) -> str {
+    if site.url.is_empty() { return "" }
+    let out: Vec<u8> = []
+    write_href("", address(page.path), mut out)
+    "${site.url}${std.text.from_utf8_lossy(out)}"
+}
+
+priv fn card_path(page: str) -> str { "og/${page.strip_suffix(".html") ?? page.clone()}.png" }
+
+/// Whether blud draws a picture for a page: not if it has one of its own, and not for one that nobody should find.
+priv fn has_card(site: Site, page: Page) -> bool {
+    let is_given = !page.image.is_empty() || (page.path == "index.html" && !site.project.config.image.is_empty())
+    site.cards.is_on && !is_given && !page.is_hidden && can_draw(site.cards.bold, page.title)
+}
+
+/// What a link to the page shows, whole and escaped, or "".
+priv fn image_url(site: Site, page: Page) -> str {
+    if site.url.is_empty() { return "" }
+    if page.image.starts_with("https://") { return escaped(page.image) }
+    let given = site.project.config.image
+    let path = if !page.image.is_empty() { "files/${page.image}" } else if has_card(site, page) { card_path(page.path) } else if !given.is_empty() { asset_name("image", given) } else { return "" }
+    let out: Vec<u8> = []
+    write_href("", path, mut out)
+    "${escaped(site.url)}${std.text.from_utf8_lossy(out)}"
+}
+
+priv fn write_about(site: Site, page: Page, root: str, mut out: Vec<u8>) {
+    let config = site.project.config
+    let title = escaped(title_tag(site, page))
+    let description = escaped(description_of(site, page))
+    out.push_str("<title>$title</title>\n<meta name=\"description\" content=\"$description\">\n")
+    if page.is_hidden { out.push_str("<meta name=\"robots\" content=\"noindex\">\n") }
+    if !site.url.is_empty() && page.path != "404.html" {
+        let url = page_url(site, page)
+        out.push_str("<link rel=\"canonical\" href=\"$url\">\n<meta property=\"og:url\" content=\"$url\">\n")
+        out.push_str("<meta property=\"og:type\" content=\"${if page.path == "index.html" { "website" } else { "article" }}\">\n")
+        out.push_str("<meta property=\"og:site_name\" content=\"${escaped(site.project.title)}\">\n")
+        out.push_str("<meta property=\"og:title\" content=\"$title\">\n<meta property=\"og:description\" content=\"$description\">\n")
+        let image = image_url(site, page)
+        if !image.is_empty() {
+            out.push_str("<meta property=\"og:image\" content=\"$image\">\n")
+            // Of others nobody knows the size.
+            if has_card(site, page) {
+                out.push_str("<meta property=\"og:image:type\" content=\"image/png\">\n<meta property=\"og:image:width\" content=\"$CARD_WIDTH\">\n<meta property=\"og:image:height\" content=\"$CARD_HEIGHT\">\n")
+            }
+            out.push_str("<meta property=\"og:image:alt\" content=\"$title\">\n")
+        }
+        out.push_str("<meta name=\"twitter:card\" content=\"${if image.is_empty() { "summary" } else { "summary_large_image" }}\">\n")
+        if !page.is_hidden { write_structure(site, page, mut out) }
+    }
+    if config.has_agents && page.path != "404.html" {
+        if !page.markdown.is_empty() {
+            out.push_str("<link rel=\"alternate\" type=\"text/markdown\" href=\"${escaped(markdown_path(std.path.file_name(page.path) ?? page.path.clone()))}\">\n")
+        }
+        out.push_str("<link rel=\"describedby\" type=\"text/plain\" href=\"${root}llms.txt\">\n")
+        if !site.url.is_empty() { out.push_str("<link rel=\"ai-catalog\" type=\"application/ai-catalog+json\" href=\"${root}.well-known/ai-catalog.json\">\n") }
+    }
+}
+
+/// What the page is, in the words of https://schema.org.
+priv fn write_structure(site: Site, page: Page, mut out: Vec<u8>) {
+    let project = site_project(site)
+    let config = project.config
+    let is_home = page.path == "index.html"
+    let publisher = if config.organization.text.is_empty() { "" } else { ",\"publisher\":{\"@id\":${json("${site.url}#organization")}}" }
+    let nodes: Vec<str> = ["{\"@type\":\"WebSite\",\"@id\":${json("${site.url}#website")},\"url\":${json(site.url)},\"name\":${json(project.title)},\"inLanguage\":\"en\"$publisher}"]
+    if !publisher.is_empty() {
+        let owner = config.organization
+        nodes.push("{\"@type\":\"Organization\",\"@id\":${json("${site.url}#organization")},\"name\":${json(owner.text)},\"url\":${json(owner.href)}}")
+    }
+    let url = page_url(site, page)
+    let image = image_url(site, page)
+    let common: Vec<u8> = []
+    common.push_str(",\"@id\":${json_url("$url#page")},\"url\":${json_url(url)},\"description\":${json(description_of(site, page))},\"inLanguage\":\"en\",\"isPartOf\":{\"@id\":${json("${site.url}#website")}}$publisher")
+    if !image.is_empty() { common.push_str(",\"image\":${json_url(image)}") }
+    if !page.date.is_empty() { common.push_str(",\"dateModified\":${json(page.date)}") }
+    let about = ",\"about\":{\"@id\":${json("${site.url}#software")}}"
+    let shared = std.text.from_utf8_lossy(common)
+    if is_home {
+        nodes.push("{\"@type\":\"WebPage\",\"name\":${json(project.title)}$shared$about}")
+        let code: Vec<u8> = []
+        code.push_str("{\"@type\":\"SoftwareSourceCode\",\"@id\":${json("${site.url}#software")},\"name\":${json(project.title)},\"description\":${json(description_of(site, page))},\"url\":${json(site.url)}")
+        code.push_str(",\"programmingLanguage\":{\"@type\":\"ComputerLanguage\",\"name\":\"Blood\",\"url\":\"https://blood-lang.org\"}$publisher")
+        if !project.repository.url.is_empty() { code.push_str(",\"codeRepository\":${json(project.repository.url)}") }
+        if !project.version.is_empty() { code.push_str(",\"version\":${json(project.version)}") }
+        code.push('}')
+        nodes.push(std.text.from_utf8_lossy(code))
+    } else {
+        let kind = if page.path.starts_with("api/") { "APIReference" } else { "TechArticle" }
+        nodes.push("{\"@type\":\"$kind\",\"headline\":${json(page.title)}$shared$about}")
+        let trail: Vec<u8> = []
+        trail.push_str("{\"@type\":\"BreadcrumbList\",\"itemListElement\":[{\"@type\":\"ListItem\",\"position\":1,\"name\":${json(project.title)},\"item\":${json(site.url)}}")
+        for i in 0..page.crumbs.len() {
+            let crumb = page.crumbs[i]
+            let href = if crumb.href.is_empty() { url } else { "${site.url}${address(crumb.href)}" }
+            trail.push_str(",{\"@type\":\"ListItem\",\"position\":${i + 2},\"name\":${json(crumb.text)},\"item\":${json_url(href)}}")
+        }
+        trail.push_str("]}")
+        nodes.push(std.text.from_utf8_lossy(trail))
+    }
+    out.push_str("<script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@graph\":[${std.text.join(nodes, ",")}]}</script>\n")
+}
+
+/// Text in JSON that may be in a script: `</script>` in it would end that.
+priv fn json(text: str) -> str { std.json.encode<str>(text).replace("<", "\\u003c") }
+
+/// An address that is written for HTML.
+priv fn json_url(url: str) -> str { json(url.replace("&amp;", "&")) }

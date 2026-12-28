@@ -1,10 +1,13 @@
 /// Starts the islands, and adds what is too small to be one.
 import { mount } from "ilha";
+import { Actions } from "./actions.js";
 import { Menu } from "./menu.js";
 import { Search } from "./search.js";
 import { Theme } from "./theme.js";
 
-for (const [name, view] of Object.entries({ search: Search, menu: Menu, theme: Theme })) {
+// A page from the disk may not read the file with its Markdown.
+if (window.location.protocol === "file:") document.querySelector('[data-island="actions"]')?.remove();
+for (const [name, view] of Object.entries({ search: Search, menu: Menu, theme: Theme, actions: Actions })) {
   const host = document.querySelector(`[data-island="${name}"]`);
   if (host !== null) mount(host, view, { hydrate: true });
 }

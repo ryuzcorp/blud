@@ -1,0 +1,50 @@
+namespace blud
+
+test "a page says what it is" {
+    let project = Project { root: "/x", title: "shapes" }
+    project.config.url = "https://shapes.dev/docs/"
+    let site = new_site(move project, "https://shapes.dev/docs/")
+    let item = Page { path: "api/shapes/struct.Circle.html", title: "shapes.Circle", label: "struct", body: "", crumbs: [Crumb { text: "shapes", href: "api/shapes/index.html" }, Crumb { text: "Circle", href: "" }] }
+    assert title_tag(site, item) == "shapes.Circle struct - shapes"
+    assert description_of(site, item) == "The struct shapes.Circle of shapes."
+    assert title_tag(site, Page { path: "index.html", title: "shapes", summary: "Areas of things.", body: "" }) == "shapes: Areas of things"
+    assert title_tag(site, Page { path: "index.html", title: "shapes", summary: "Areas of things. ".repeat(9), body: "" }) == "shapes"
+    assert title_tag(site, Page { path: "guide/shapes.html", title: "shapes", label: "Guides", body: "" }) == "shapes"
+
+    let out: Vec<u8> = []
+    write_about(site, Page { summary: "</script><script>alert(1)", ..item }, "../../", mut out)
+    let head = std.text.from_utf8_lossy(out)
+    assert head.contains("<link rel=\"canonical\" href=\"https://shapes.dev/docs/api/shapes/struct.Circle.html\">")
+    assert head.contains("\"item\":\"https://shapes.dev/docs/api/shapes/\"")
+    assert !head.contains("<script>alert")
+    assert !head.contains("og:image")
+}
+
+test "a page that nobody should find says so, and no more" {
+    let site = new_site(Project { root: "/x", title: "shapes" }, "https://shapes.dev/")
+    let out: Vec<u8> = []
+    write_about(site, Page { path: "src/a.blood.html", title: "a.blood", is_hidden: true, body: "" }, "../", mut out)
+    let head = std.text.from_utf8_lossy(out)
+    assert head.contains("noindex")
+    assert !head.contains("ld+json")
+}
+
+test "the day of a file is that of its last commit" {
+    let dates = dates_in("\x012026-12-28\n\na.blood\ndocs/ä b.md\n\x012026-12-01\n\na.blood\nold.blood\n")
+    assert (dates.lookup("a.blood") ?? "") == "2026-12-28"
+    assert (dates.lookup("docs/ä b.md") ?? "") == "2026-12-28"
+    assert (dates.lookup("old.blood") ?? "") == "2026-12-01"
+    assert dates_in("").is_empty()
+    assert newest(["2026-12-01", "", "2026-12-28", "2025-12-31"]) == "2026-12-28"
+    assert newest([]) == ""
+}
+
+test "a skill has a name that agents accept" {
+    for (title, name) in [("bxum", "bxum"), ("A & B  Docs!", "a-b-docs"), ("日本", "documentation"), ("x".repeat(80), "x".repeat(64)), ("--a--", "a")] { assert skill_name(title) == name }
+}
+
+test "a name in front of its own summary is left out" {
+    assert about("shapes", "`shapes`: areas of things. More.") == "Areas of things."
+    assert about("shapes", "Areas of `shapes`: all.") == "Areas of shapes: all."
+    assert about("shapes", "`shapes`: é.") == "é."
+}

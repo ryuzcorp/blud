@@ -1,7 +1,7 @@
 /// `blud build PROJECT`: the command.
 namespace blud
 
-priv const VERSION: str = "0.2.0"
+priv const VERSION: str = "0.3.0"
 
 /// Documentation of Blood libraries and apps, as a static site.
 @derive(cli.Command)
@@ -54,6 +54,7 @@ priv fn build(options: Build) -> str needs { std.sys.Fs, std.sys.Process, std.sy
     project.items = items
     let site = new_site(move project, url)
     check_links(site)?
+    site.cards = read_cards(site.project)?
     check_redirects(site)?
     clear_output(out, config.redirects)?
     let built = write_site(site, out, url)?

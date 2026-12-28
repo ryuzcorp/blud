@@ -9,20 +9,9 @@ priv fn frame(site: Site, page: Page) -> str {
     let config = project.config
     let root = "../".repeat(page.path.split_views("/").len() - 1)
     let out: Vec<u8> = Vec.with_capacity(page.body.len() + 16_384)
-    let title = if page.title == project.title || page.path == "index.html" { escaped(project.title) } else { "${escaped(page.title)} - ${escaped(project.title)}" }
     out.push_str("<!doctype html>\n<html lang=\"en\" data-theme=\"${if config.mode == "dark" { "dark" } else { "light" }}\" data-mode=\"${config.mode}\"${if config.has_toggle { "" } else { " data-fixed" }} data-root=\"${root}\">\n<head><meta charset=\"utf-8\">\n")
-    out.push_str("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>${title}</title>\n")
-    if !page.summary.is_empty() { out.push_str("<meta name=\"description\" content=\"${escaped(page.summary)}\">\n") }
-    if !site.url.is_empty() {
-        out.push_str("<link rel=\"canonical\" href=\"${escaped(site.url)}${escaped(address(page.path))}\">\n<meta property=\"og:title\" content=\"${title}\">\n")
-        if !page.summary.is_empty() { out.push_str("<meta property=\"og:description\" content=\"${escaped(page.summary)}\">\n") }
-        if !config.image.is_empty() {
-            out.push_str("<meta property=\"og:image\" content=\"${escaped(site.url)}${escaped(asset_name("image", config.image))}\">\n<meta name=\"twitter:card\" content=\"summary_large_image\">\n")
-        }
-    }
-    if config.has_agents && !page.markdown.is_empty() {
-        out.push_str("<link rel=\"alternate\" type=\"text/markdown\" href=\"${escaped(markdown_path(std.path.file_name(page.path) ?? page.path.clone()))}\">\n")
-    }
+    out.push_str("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n")
+    write_about(site, page, root, mut out)
     out.push_str(if config.icon.is_empty() { "<link rel=\"icon\" href=\"data:,\">\n" } else { "<link rel=\"icon\" href=\"${root}${escaped(asset_name("icon", config.icon))}\">\n" })
     out.push_str("<link rel=\"stylesheet\" href=\"${root}assets/blud.css\"><script>")
     out.push_str(THEME_BOOT)
@@ -60,13 +49,19 @@ priv fn frame(site: Site, page: Page) -> str {
     write_marked_navigation(site, page.path, mut out)
     out.push_str("</nav>\n<main id=\"main\">\n")
     if !page.crumbs.is_empty() {
-        out.push_str("<nav class=\"crumbs\" aria-label=\"Breadcrumb\"><ol>")
+        out.push_str("<div class=\"page-top\"><nav class=\"crumbs\" aria-label=\"Breadcrumb\"><ol>")
         for crumb in page.crumbs {
             if crumb.href.is_empty() { out.push_str("<li aria-current=\"page\">${escaped(crumb.text)}</li>") } else {
                 write_entry(page.path, crumb.href, crumb.text, mut out)
             }
         }
         out.push_str("</ol></nav>\n")
+        if config.has_agents && !page.markdown.is_empty() {
+            out.push_str("<div data-island=\"actions\">")
+            out.push_str(ISLAND_ACTIONS)
+            out.push_str("</div>\n")
+        }
+        out.push_str("</div>\n")
     }
     out.push_str(page.body)
     write_footer(site, page.path, mut out)

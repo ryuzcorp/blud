@@ -17,7 +17,6 @@ priv const CONFIG_START: str = r##"# All options of blud, each with its default 
 # docs = "docs"                  # the folder of the guides, or false
 # examples = "examples"          # or false
 # source = true                  # pages with the source
-# agents = true                  # Markdown pages and llms.txt
 # out = "site"
 # redirects = { "old" = "docs/new.md" }
 
@@ -28,11 +27,18 @@ priv const CONFIG_START: str = r##"# All options of blud, each with its default 
 # What is around every page.
 # logo = "docs/logo.svg"         # or { light = "..", dark = "..", text = "Shapes" }
 # icon = "docs/icon.svg"
-# image = "docs/cover.png"       # what shared links show, needs url
+# image = "docs/cover.png"       # what links to the start page show, needs url
+# cards = true                   # a picture for each page that shared links show
+# organization = { text = "You, Inc.", href = "https://example.com" }
 # banner = "Version 2 is out: [what is new](docs/changes.md)"
 # links = [{ text = "Blog", href = "https://example.com/blog" }]
 # css = "docs/style.css"
 # head = "docs/head.html"
+
+# Markdown pages, llms.txt and a skill for agents. To have none of it, set agents to false instead.
+# [agents]
+# notes = "Use Shapes for areas. Add it with `blood pkg add shapes`."
+# training = true                # whether models may learn from the site
 
 # [footer]
 # text = "© 2026 You"
@@ -74,7 +80,9 @@ priv fn parse_config(text: str) -> Config fails { Refusal } {
             "docs" => config.docs = if value is .Bool(false) { "" } else { path_in(value, name)? },
             "examples" => config.examples = if value is .Bool(false) { "" } else { path_in(value, name)? },
             "source" => config.has_source = flag_in(value, name)?,
-            "agents" => config.has_agents = flag_in(value, name)?,
+            "agents" => if value is .Table(_) { read_agents(value, mut config)? } else { config.has_agents = flag_in(value, name)? },
+            "cards" => config.has_cards = flag_in(value, name)?,
+            "organization" => config.organization = link_in(value, name)?,
             "repository" => config.repository = text_in(value, name)?,
             "branch" => config.branch = text_in(value, name)?,
             "icon" => config.icon = path_in(value, name)?,
@@ -87,7 +95,7 @@ priv fn parse_config(text: str) -> Config fails { Refusal } {
             "logo" => read_logo(value, mut config)?,
             "footer" => read_footer(value, mut config)?,
             "theme" => read_theme(value, mut config)?,
-            _ => fail unknown(name, "title, description, url, out, visibility, exclude, docs, examples, source, agents, redirects, repository, branch, logo, icon, image, banner, links, footer, theme, css, head"),
+            _ => fail unknown(name, "title, description, url, out, visibility, exclude, docs, examples, source, agents, redirects, repository, branch, logo, icon, image, cards, organization, banner, links, footer, theme, css, head"),
         }
     }
     config
@@ -120,6 +128,17 @@ priv fn read_logo(value: toml.Value, mut config: Config) fails { Refusal } {
         }
     }
     if config.logo.light.is_empty() != config.logo.dark.is_empty() { fail wrong("logo", "needs both light and dark, or is one path for both") }
+}
+
+priv fn read_agents(value: toml.Value, mut config: Config) fails { Refusal } {
+    for entry in entries_in(value, "agents")? {
+        let name = "agents.${entry.key}"
+        match entry.key {
+            "notes" => config.notes = text_in(entry.value, name)?,
+            "training" => config.has_training = flag_in(entry.value, name)?,
+            _ => fail unknown(name, "agents.notes, agents.training"),
+        }
+    }
 }
 
 priv fn read_footer(value: toml.Value, mut config: Config) fails { Refusal } {
@@ -225,17 +244,19 @@ priv fn path_in(value: toml.Value, name: str) -> str fails { Refusal } {
 
 priv fn links_in_config(value: toml.Value, name: str) -> Vec<Link> fails { Refusal } {
     let links: Vec<Link> = []
-    for one in list_in(value, name)? {
-        let link = Link { text: "", href: "" }
-        for entry in entries_in(one, name)? {
-            match entry.key {
-                "text" => link.text = text_in(entry.value, "$name.text")?,
-                "href" => link.href = text_in(entry.value, "$name.href")?,
-                _ => fail unknown("$name.${entry.key}", "$name.text, $name.href"),
-            }
-        }
-        if link.text.is_empty() || link.href.is_empty() { fail wrong(name, "needs text and href for each link") }
-        links.push(link)
-    }
+    for one in list_in(value, name)? { links.push(link_in(one, name)?) }
     links
+}
+
+priv fn link_in(value: toml.Value, name: str) -> Link fails { Refusal } {
+    let link = Link { text: "", href: "" }
+    for entry in entries_in(value, name)? {
+        match entry.key {
+            "text" => link.text = text_in(entry.value, "$name.text")?,
+            "href" => link.href = text_in(entry.value, "$name.href")?,
+            _ => fail unknown("$name.${entry.key}", "$name.text, $name.href"),
+        }
+    }
+    if link.text.is_empty() || link.href.is_empty() { fail wrong(name, "needs text and href") }
+    link
 }

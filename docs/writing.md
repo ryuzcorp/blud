@@ -63,7 +63,7 @@ order: 1
 ---
 ```
 
-Without a `title` it is the first heading. Guides are sorted by `order`, and those without one follow by their path. `label` is a shorter title for the navigation. `edit: false` leaves out "Edit this page", for a guide that a script writes.
+Without a `title` it is the first heading. Guides are sorted by `order`, and those without one follow by their path. `label` is a shorter title for the navigation. `edit: false` leaves out "Edit this page", for a guide that a script writes. `image: cover.png` is what links to the guide show when they are shared, instead of a picture that blud draws. `noindex: true` keeps it out of search engines and away from agents.
 
 A folder in `docs/` is a group of its own: `docs/advanced/links.md` is below "Advanced". `group: Advanced` does the same without a folder.
 

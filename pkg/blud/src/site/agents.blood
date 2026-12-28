@@ -1,0 +1,157 @@
+/// The files for agents: `llms.txt` with its whole text beside it, a list of the pages as JSON, a skill, and the catalog that names them.
+namespace blud
+
+/// A longer map helps no agent to begin.
+priv const MOST_IN_SKILL: u64 = 200
+
+/// `llms.txt` (https://llmstxt.org): the pages with a line on each, linked to their Markdown.
+priv fn llms_text(site: Site, entries: [Entry]) -> str {
+    let project = site_project(site)
+    let summary = home_summary(project)
+    let out: Vec<u8> = Vec.with_capacity(entries.len() * 128)
+    out.push_str("# ${project.title}\n")
+    if !summary.is_empty() { out.push_str("\n> $summary\n") }
+    if !project.config.notes.is_empty() { out.push_str("\n${project.config.notes.trim()}\n") }
+    out.push_str("\nEvery page is also there as Markdown: write `.md` for `.html` in its address.\n")
+    write_guide_map(site, "##", mut out)
+    for (title, kinds) in [("Namespaces", "namespace"), ("API", ""), ("Examples", "example")] {
+        let is_first = true
+        for entry in entries {
+            let is_listed = if kinds.is_empty() { entry.kind != "guide" && entry.kind != "namespace" && entry.kind != "example" } else { entry.kind == kinds }
+            // What is on the page of another item is in that page's Markdown.
+            if !is_listed || entry.href.contains("#") { continue }
+            if is_first { out.push_str("\n## $title\n\n") }
+            is_first = false
+            write_map_line(site.url, entry, mut out)
+        }
+    }
+    out.push_str("\n## For agents\n\n- [llms-full.txt](${site.url}llms-full.txt): all pages as one text\n- [pages.json](${site.url}pages.json): all pages with their kind, address and description\n")
+    if !site.url.is_empty() { out.push_str("- [skill.md](${site.url}skill.md): this documentation as an agent skill\n- [sitemap.xml](${site.url}sitemap.xml): the pages with the day of their last change\n") }
+    std.text.from_utf8_lossy(out)
+}
+
+/// The guides, each group below a heading.
+priv fn write_guide_map(site: Site, marks: str, mut out: Vec<u8>) {
+    let group = ""
+    for guide in site.project.guides {
+        if guide.is_hidden { continue }
+        if guide.group != group { out.push_str("\n$marks ${guide.group}\n\n") }
+        group = guide.group.clone()
+        let summary = if guide.summary.is_empty() { summary_of(guide.text) } else { guide.summary.clone() }
+        write_map_line(site.url, Entry { kind: "guide", name: guide.title.clone(), href: "guide/${guide.path}.html", summary }, mut out)
+    }
+}
+
+priv fn write_map_line(url: str, entry: Entry, mut out: Vec<u8>) {
+    out.push_str("- [${entry.name}](${url}${markdown_path(entry.href)})")
+    if !entry.summary.is_empty() { out.push_str(": ${entry.summary}") }
+    out.push('\n')
+}
+
+/// `llms-full.txt`: the Markdown of all pages, one after the other.
+priv fn llms_full(site: Site, written: [Written]) -> str {
+    let len: u64 = 1024
+    for page in written { len += page.markdown.len() + 128 }
+    let out: Vec<u8> = Vec.with_capacity(len)
+    out.push_str("# ${site.project.title}: the whole documentation\n\nLinks in a page are relative to its address, which is above it.\n")
+    for page in written {
+        if page.markdown.is_empty() || page.is_hidden { continue }
+        out.push_str("\n---\n\nPage: ${site.url}${markdown_path(page.path)}\n\n")
+        out.push_str(page.markdown.trim())
+        out.push('\n')
+    }
+    std.text.from_utf8_lossy(out)
+}
+
+/// `pages.json`, for programs: what `llms.txt` has, without its words.
+priv fn pages_json(site: Site, written: [Written]) -> str {
+    let out: Vec<u8> = Vec.with_capacity(written.len() * 256)
+    out.push_str("{\"name\":${json(site.project.title)},\"description\":${json(home_summary(site.project))},\"url\":${json(site.url)},\"pages\":[")
+    let is_first = true
+    for page in written {
+        if page.markdown.is_empty() || page.is_hidden { continue }
+        out.push_str(if is_first { "\n" } else { ",\n" })
+        is_first = false
+        out.push_str("{\"title\":${json(page.title)},\"kind\":${json(page.kind)},\"url\":${json("${site.url}${address(page.path)}")},\"markdown\":${json("${site.url}${markdown_path(page.path)}")}")
+        if !page.summary.is_empty() { out.push_str(",\"description\":${json(page.summary)}") }
+        if !page.date.is_empty() { out.push_str(",\"updated\":${json(page.date)}") }
+        out.push('}')
+    }
+    out.push_str("\n]}\n")
+    std.text.from_utf8_lossy(out)
+}
+
+/// The name of the skill: small letters, digits and single hyphens.
+priv fn skill_name(title: str) -> str {
+    let out: Vec<u8> = []
+    let lower = title.lower()
+    let bytes: [u8] = lower
+    for byte in bytes {
+        if (byte >= 'a' && byte <= 'z') || (byte >= '0' && byte <= '9') { out.push(byte) } else if !out.is_empty() && out[out.len() - 1] != '-' { out.push('-') }
+    }
+    let name = std.text.from_utf8_lossy(out)
+    let cut = name[..std.num.min(name.len(), 64)].clone()
+    let trimmed = cut.strip_suffix("-") ?? cut.clone()
+    if trimmed.is_empty() { "documentation" } else { trimmed }
+}
+
+priv fn skill_description(site: Site) -> str {
+    let title = site.project.title
+    let summary = home_summary(site.project)
+    "${if summary.is_empty() { "" } else { "$summary " }}Use when working with $title or answering questions about it."
+}
+
+/// A skill (https://agentskills.io) that tells an agent when and how to read this documentation. `url` is not "".
+priv fn skill_text(site: Site) -> str {
+    let project = site_project(site)
+    let out: Vec<u8> = []
+    out.push_str("---\nname: ${skill_name(project.title)}\ndescription: ${json(skill_description(site))}\n---\n\n# ${project.title}\n")
+    let summary = home_summary(project)
+    if !summary.is_empty() { out.push_str("\n$summary\n") }
+    if !project.config.notes.is_empty() { out.push_str("\n${project.config.notes.trim()}\n") }
+    out.push_str("\nThis is the map of its documentation. Read the page for a question before you answer it or write code, and do not guess names.\n\n## How to read it\n\n")
+    out.push_str("- Every link here is a page as Markdown. For any other page of ${site.url} write `.md` for `.html` in its address.\n")
+    out.push_str("- A type is at `api/NAMESPACE/struct.Name.md`, and in the same way `enum`, `trait`, `service`, `fn` and `const`. Its methods are on its page.\n")
+    out.push_str("- ${site.url}llms.txt lists all pages, and ${site.url}pages.json does it for programs.\n")
+    if !project.repository.url.is_empty() { out.push_str("- The source is at ${project.repository.url}.\n") }
+    write_guide_map(site, "##", mut out)
+    out.push_str("\n## Reference\n\n")
+    let names = site_namespaces(site)
+    for i in 0..std.num.min(names.len, MOST_IN_SKILL) { write_map_line(site.url, Entry { kind: "namespace", name: space_title(names[i]), href: space_page(names[i]), summary: namespace_summary(project, names[i]) }, mut out) }
+    std.text.from_utf8_lossy(out)
+}
+
+/// The list of the skills of a site, of which there is one: https://github.com/cloudflare/agent-skills-discovery-rfc.
+priv fn skills_json(site: Site, skill: str) -> str {
+    let name = skill_name(site.project.title)
+    let digest: Vec<u8> = []
+    let digits: [u8] = "0123456789abcdef"
+    for byte in std.crypto.sha256(skill) {
+        digest.push(digits[(byte >> 4).to_u64()])
+        digest.push(digits[(byte & 15).to_u64()])
+    }
+    "{\"$$schema\":\"https://schemas.agentskills.io/discovery/0.2.0/schema.json\",\"skills\":[{\"name\":\"$name\",\"type\":\"skill-md\",\"description\":${json(skill_description(site))},\"url\":${json("${site.url}.well-known/agent-skills/$name/SKILL.md")},\"digest\":\"sha256:${std.text.from_utf8_lossy(digest)}\"}]}\n"
+}
+
+/// What a registry of such things reads (https://agenticresourcediscovery.org): the skill, `llms.txt` and `pages.json`.
+priv fn catalog_json(site: Site) -> str {
+    let title = site.project.title
+    let name = skill_name(title)
+    let host = host_of(site.url)
+    let domain = host[..host.find("/") ?? host.len()].clone()
+    let entries: Vec<str> = []
+    for (tail, shown, kind, path, about, question) in [
+        ("skill:$name", name.clone(), "application/agent-skills+md", ".well-known/agent-skills/$name/SKILL.md", skill_description(site), "how do I use $title"),
+        ("docs:llms-txt", "$title llms.txt", "text/plain", "llms.txt", "All pages of the documentation of $title, with a line on each.", "what is $title"),
+        ("docs:pages", "$title pages", "application/json", "pages.json", "The pages of the documentation of $title as JSON.", "list the pages of the documentation of $title"),
+    ] {
+        entries.push("{\"identifier\":${json("urn:air:$domain:$tail")},\"displayName\":${json(shown)},\"description\":${json(about)},\"type\":\"$kind\",\"url\":${json("${site.url}$path")},\"representativeQueries\":[${json(question)}]}")
+    }
+    "{\"specVersion\":\"1.0\",\"host\":{\"displayName\":${json(title)},\"identifier\":${json("did:web:$domain")},\"documentationUrl\":${json(site.url)}},\"entries\":[\n${std.text.join(entries, ",\n")}\n]}\n"
+}
+
+/// The Markdown of a page as a file of its own, which says what it is a copy of.
+priv fn markdown_file(site: Site, page: Page) -> str {
+    if site.url.is_empty() { return page.markdown.clone() }
+    "---\ntitle: ${json(page.title)}\ndescription: ${json(description_of(site, page))}\nurl: ${json(page_url(site, page))}\n${if page.date.is_empty() { "" } else { "updated: ${page.date}\n" }}---\n\n${page.markdown}"
+}

@@ -1,12 +1,12 @@
 ---
 title: Publish
 description: GitHub Pages, or any other place for files.
-order: 4
+order: 5
 ---
 
 A site is a folder of files with relative links. Copy it to any web server or upload it to any static host.
 
-Tell blud where it will be, here or as `url` in [blud.toml](configuration.md), and it adds a sitemap, canonical links and a page for wrong addresses:
+Tell blud where it will be, here or as `url` in [blud.toml](configuration.md), and it adds a sitemap, pictures for shared links, a page for wrong addresses, and [what else helps to find it](found.md):
 
 ```sh
 blud build --url https://example.com/docs
@@ -33,17 +33,20 @@ jobs:
       url: ${{ steps.deploy.outputs.page_url }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # all commits, for the day each page last changed
       - uses: jdx/mise-action@v5
         with:
           mise_toml: |
             [tools]
             "github:anomalyco/blood" = "0.0.25"
-            "github:ryuzcorp/blud" = "0.2.0"
+            "github:ryuzcorp/blud" = "0.3.0"
       - run: blood pkg fetch
       - run: blud build --url https://USER.github.io/REPOSITORY
       - uses: actions/upload-pages-artifact@v5
         with:
           path: site
+          include-hidden-files: true # .well-known, where agents look
       - id: deploy
         uses: actions/deploy-pages@v5
 ```
