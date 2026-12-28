@@ -14,7 +14,7 @@ The site is in `path/to/project/site`: files with relative links that work on Gi
 - **A search over all of it** with Ctrl K, that also works from the disk.
 - **For agents too**: each page is there as Markdown, and `llms.txt` lists them.
 - **Exact**: the names come from the Blood compiler, not from a guess at the syntax. A project that does not load gets no wrong documentation, but the compiler's message.
-- **Fast**: all of bxum, with 338 pages, takes 0.6 seconds, and 0.5 of these are the compiler. Blood's standard library and packages, with 15,706 pages, take 6. A page is complete without JavaScript.
+- **Fast**: all of bxum, with 338 pages, takes 0.6 seconds, and 0.5 of these are the compiler. Blood's standard library and packages, with 15,853 pages, take under 6. A page is complete without JavaScript.
 
 It needs Blood 0.0.25 in the `PATH`, and nothing else. There are static binaries for Linux on x86-64 and arm64.
 
