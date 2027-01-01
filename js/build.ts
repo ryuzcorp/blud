@@ -138,6 +138,7 @@ const constants: Record<string, string> = {
   THEME_CSS: css,
   THEME_JS: script,
   THEME_BOOT: boot,
+  PAGE_RUNNER_JS: read("src/page-runner.mjs"),
   FONT_BOLD: outlines("Bold"),
   FONT_REGULAR: outlines("Regular"),
   ISLAND_ACTIONS: await renderToString(Actions, { markers: false }),

@@ -10,8 +10,12 @@ priv fn has_title(text: str) -> bool {
 }
 
 /// The README, or else what the packages say of themselves, and then the packages.
+/// Replaced by a custom page if `home` or `pages/index.{md,jsx,tsx}` is present.
 priv fn home_page(site: Site) -> Page {
     let project = site_project(site)
+    for custom in project.custom_pages {
+        if custom.path == "index.html" { return custom_page(site, custom) }
+    }
     let headings: Vec<Heading> = []
     let body: Vec<u8> = []
     let markdown: Vec<u8> = []
@@ -191,3 +195,72 @@ priv fn example_page(site: Site, example: Example) -> Page {
 
 /// The day of the last change of some files, or "".
 priv fn date_of(site: Site, files: [str]) -> str { newest([site.project.dates.lookup(file) ?? "" for file in files]) }
+
+/// A custom `.md`, `.jsx` or `.tsx` page from `home` or `pages/`.
+priv fn custom_page(site: Site, custom: CustomPage) -> Page {
+    let project = site_project(site)
+    let is_home = custom.path == "index.html"
+    let title = if custom.title.is_empty() { project.title.clone() } else { custom.title.clone() }
+    let summary = if !custom.summary.is_empty() {
+        custom.summary.clone()
+    } else if is_home {
+        home_summary(project)
+    } else if custom.kind is .Markdown {
+        summary_of(custom.text)
+    } else {
+        ""
+    }
+    let crumbs: Vec<Crumb> = if !is_home && custom.layout is .Docs { [Crumb { text: title.clone(), href: "" }] } else { [] }
+    match custom.kind {
+        .Markdown => {
+            let headings: Vec<Heading> = []
+            let body: Vec<u8> = []
+            if custom.layout is .Docs {
+                body.push_str("<h1 class=\"title\">${escaped(title)}</h1>\n")
+                if !custom.summary.is_empty() { body.push_str("<p class=\"lead\">${escaped(custom.summary)}</p>\n") }
+            }
+            body.push_str("<div class=\"prose\">\n")
+            write_prose(site, custom.text, TextPlace { page: custom.path.clone(), space: project.title.clone(), file: custom.file.clone() }, mut headings, mut body)
+            body.push_str("</div>\n")
+            Page {
+                path: custom.path.clone(),
+                title: title.clone(),
+                label: if custom.label.is_empty() { if is_home { "" } else { "page" } } else { custom.label.clone() },
+                image: custom.image.clone(),
+                is_hidden: custom.is_hidden,
+                date: date_of(site, [custom.file.clone()]),
+                summary,
+                crumbs,
+                headings,
+                body: std.text.from_utf8_lossy(body),
+                markdown: "# $title\n\n${custom.text}",
+                layout: custom.layout,
+                has_footer: custom.has_footer,
+            }
+        },
+        .Ilha => {
+            let slug = page_slug(custom.path)
+            let script = if custom.client_js.is_empty() { "" } else { "assets/pages/$slug.js" }
+            let style = if custom.style_css.is_empty() { "" } else { "assets/pages/$slug.css" }
+            let body = if script.is_empty() { custom.text.clone() } else { "<div data-island=\"page\">${custom.text}</div>\n" }
+            Page {
+                path: custom.path.clone(),
+                title,
+                label: if custom.label.is_empty() { if is_home { "" } else { "page" } } else { custom.label.clone() },
+                image: custom.image.clone(),
+                is_hidden: custom.is_hidden,
+                date: date_of(site, [custom.file.clone()]),
+                summary,
+                crumbs,
+                headings: custom.headings.clone(),
+                body,
+                markdown: custom.markdown.clone(),
+                layout: custom.layout,
+                has_footer: custom.has_footer,
+                script,
+                style,
+                props_json: custom.props_json.clone(),
+            }
+        },
+    }
+}

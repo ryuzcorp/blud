@@ -37,7 +37,7 @@ priv struct Build {
     blood: str
 }
 
-priv fn build(options: Build) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.tasks.Tasks } fails { Refusal, std.sys.IoError } {
+priv fn build(options: Build) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Env, std.tasks.Tasks } fails { Refusal, std.sys.IoError } {
     let start = std.sys.Clock.now()
     let root = find_root(options.path)?
     let config = read_config(root)?
@@ -53,10 +53,11 @@ priv fn build(options: Build) -> str needs { std.sys.Fs, std.sys.Process, std.sy
     let read = std.sys.Clock.now()
     project.items = items
     let site = new_site(move project, url)
+    compile_ilha_pages(mut site)?
     check_links(site)?
     site.cards = read_cards(site.project)?
     check_redirects(site)?
-    clear_output(out, config.redirects)?
+    clear_output_with(out, site.project.config.redirects, extra_output_paths(site))?
     let built = write_site(site, out, url)?
     let end = std.sys.Clock.now()
     "$out: ${built.pages} pages, ${built.items} items in ${(end - start) / 1_000_000} ms (${(read - start) / 1_000_000} ms of it reading)"

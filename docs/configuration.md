@@ -56,6 +56,9 @@ An option that blud does not know, a value of the wrong kind, a file that is mis
 | `exclude` | `[]` | Files and folders that are left out of the reference, such as `["pkg/internal"]`. |
 | `docs` | `"docs"` | The folder with the [guides](writing.md#guides), or `false`. |
 | `examples` | `"examples"` | The folder with the examples, or `false`. |
+| `home` | | A custom `.md`, `.jsx`, or `.tsx` (Ilha) file that replaces `index.html`. |
+| `pages` | `"pages"` | A folder of custom `.md`, `.jsx`, or `.tsx` (Ilha) pages (`pages/index.*` replaces `index.html`; files starting with `_` are ignored), or `false`. |
+| `public` | | A folder of static files copied verbatim to the site root. |
 | `source` | `true` | Pages with the source. Without them, links to it go to the repository. |
 | `agents` | `true` | Markdown for each page, `llms.txt`, a skill and more [for agents](found.md#agents). |
 | `agents.notes` | | Markdown that tells agents when and how to use your project. |

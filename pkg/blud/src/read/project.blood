@@ -48,12 +48,19 @@ priv fn read_files(root: str, config: Config) -> Project needs { std.sys.Fs, std
     project.readme = read_if_there(std.path.join(root, "README.md"))?
     if !config.docs.is_empty() { project.guides = read_guides(root, config.docs)? }
     if !config.examples.is_empty() { project.examples = read_examples(root, config.examples)? }
+    project.custom_pages = read_custom_pages(root, config)?
+    project.public_files = read_public_files(root, config.public)?
     project.repository = read_repository(root, config.repository)
     project.images = read_images(project)?
     for guide in project.guides {
         if guide.image.is_empty() || guide.image.starts_with("https://") { continue }
         if guide.image.starts_with("..") || !std.sys.Fs.exists(std.path.join(root, guide.image))? { fail Refusal { message: "${guide.file}: there is no image ${guide.image}" } }
         if !project.images.contains(guide.image) { project.images.push(guide.image.clone()) }
+    }
+    for custom in project.custom_pages {
+        if custom.image.is_empty() || custom.image.starts_with("https://") { continue }
+        if custom.image.starts_with("..") || !std.sys.Fs.exists(std.path.join(root, custom.image))? { fail Refusal { message: "${custom.file}: there is no image ${custom.image}" } }
+        if !project.images.contains(custom.image) { project.images.push(custom.image.clone()) }
     }
     project.dates = read_dates(root)
     if !config.css.is_empty() { project.css = read_text(std.path.join(root, config.css))? }
@@ -84,6 +91,7 @@ priv fn read_images(project: Project) -> Vec<str> needs { std.sys.Fs } fails { s
     texts.push(project.readme.clone())
     for package in project.packages { texts.push(package.readme.clone()) }
     for example in project.examples { texts.push(example.text.clone()) }
+    for custom in project.custom_pages { if custom.kind is .Markdown { texts.push(custom.text.clone()) } }
     if !texts.any({ text => IMAGES.any({ end => text.contains(end) }) }) { return [] }
     let found: Vec<str> = []
     add_images(project.root, "", mut found)?

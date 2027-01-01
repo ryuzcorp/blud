@@ -64,7 +64,9 @@ jobs:
       - run: blood lint
       - run: blood test
       - run: blood build blud.main -o bin/blud
-      - run: ./tests/run.sh
+      - name: Install Ilha test dependencies
+        run: npm --prefix "$RUNNER_TEMP/ilha-deps" install --no-save --silent esbuild@0.28.2 ilha@0.17.4 effect@4.2.2
+      - run: BLUD_NODE_PATH="$RUNNER_TEMP/ilha-deps/node_modules" ./tests/run.sh
 
   # What a release publishes.
   build:
@@ -88,7 +90,9 @@ jobs:
         with:
           name: theme
       - run: ./scripts/release.sh --target "$(uname -m)-unknown-linux-musl"
-      - run: ./tests/run.sh
+      - name: Install Ilha test dependencies
+        run: npm --prefix "$RUNNER_TEMP/ilha-deps" install --no-save --silent esbuild@0.28.2 ilha@0.17.4 effect@4.2.2
+      - run: BLUD_NODE_PATH="$RUNNER_TEMP/ilha-deps/node_modules" ./tests/run.sh
       - run: ./scripts/package.sh
       - run: ./tests/install.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

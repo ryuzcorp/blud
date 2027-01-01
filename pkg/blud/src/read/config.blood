@@ -16,6 +16,9 @@ priv const CONFIG_START: str = r##"# All options of blud, each with its default 
 # exclude = ["pkg/internal"]     # files and folders left out of the reference
 # docs = "docs"                  # the folder of the guides, or false
 # examples = "examples"          # or false
+# home = "pages/index.tsx"       # a .md, .jsx or .tsx file for the start page
+# pages = "pages"                # custom .md, .jsx or .tsx pages, or false
+# public = "static"              # static files copied as-is into the site
 # source = true                  # pages with the source
 # out = "site"
 # redirects = { "old" = "docs/new.md" }
@@ -79,6 +82,9 @@ priv fn parse_config(text: str) -> Config fails { Refusal } {
             // `false` for a project whose folder of that name is something else.
             "docs" => config.docs = if value is .Bool(false) { "" } else { path_in(value, name)? },
             "examples" => config.examples = if value is .Bool(false) { "" } else { path_in(value, name)? },
+            "home" => config.home = path_in(value, name)?,
+            "pages" => config.pages = if value is .Bool(false) { "" } else { path_in(value, name)? },
+            "public" => config.public = if value is .Bool(false) { "" } else { path_in(value, name)? },
             "source" => config.has_source = flag_in(value, name)?,
             "agents" => if value is .Table(_) { read_agents(value, mut config)? } else { config.has_agents = flag_in(value, name)? },
             "cards" => config.has_cards = flag_in(value, name)?,
@@ -95,7 +101,7 @@ priv fn parse_config(text: str) -> Config fails { Refusal } {
             "logo" => read_logo(value, mut config)?,
             "footer" => read_footer(value, mut config)?,
             "theme" => read_theme(value, mut config)?,
-            _ => fail unknown(name, "title, description, url, out, visibility, exclude, docs, examples, source, agents, redirects, repository, branch, logo, icon, image, cards, organization, banner, links, footer, theme, css, head"),
+            _ => fail unknown(name, "title, description, url, out, visibility, exclude, docs, examples, home, pages, public, source, agents, redirects, repository, branch, logo, icon, image, cards, organization, banner, links, footer, theme, css, head"),
         }
     }
     config

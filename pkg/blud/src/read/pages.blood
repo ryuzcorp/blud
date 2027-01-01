@@ -1,0 +1,337 @@
+/// Custom pages (`.md`, `.jsx`, `.tsx` with Ilha) and static files from `public`.
+namespace blud
+
+@derive(std.Json)
+priv struct RunnerHeading {
+    level: u64 = 2
+    id: str = ""
+    text: str = ""
+}
+
+@derive(std.Json)
+priv struct RunnerPageOut {
+    html: str = ""
+    client_js: str = ""
+    css: str = ""
+    title: str = ""
+    description: str = ""
+    label: str = ""
+    layout: str = "full"
+    image: str = ""
+    noindex: bool = false
+    footer: bool = true
+    hydrate: bool = true
+    markdown: str = ""
+    headings: Vec<RunnerHeading> = []
+}
+
+@derive(std.Json)
+priv struct RunnerOutput {
+    pages: Vec<RunnerPageOut> = []
+}
+
+priv fn page_kind_of(file: str) -> Option<PageKind> {
+    if file.ends_with(".md") { return .Some(.Markdown) }
+    if file.ends_with(".tsx") || file.ends_with(".jsx") { return .Some(.Ilha) }
+    .None
+}
+
+priv fn strip_page_ext(path: str) -> str {
+    for ext in [".tsx", ".jsx", ".md"] {
+        if path.ends_with(ext) { return path[..path.len() - ext.len()].clone() }
+    }
+    path.clone()
+}
+
+priv fn parse_layout(value: str, file: str) -> PageLayout fails { Refusal } {
+    match value {
+        "docs" => .Docs,
+        "full" | "custom" | "landing" => .Full,
+        "blank" | "raw" => .Blank,
+        _ => fail Refusal { message: "$file: layout must be docs, full or blank, and not \"$value\"" },
+    }
+}
+
+priv fn read_custom_pages(root: str, config: Config) -> Vec<CustomPage> needs { std.sys.Fs } fails { Refusal, std.sys.IoError } {
+    let pages: Vec<CustomPage> = []
+    let by_path: Map<str, str> = Map.new()
+
+    if !config.home.is_empty() {
+        let abs = std.path.join(root, config.home)
+        if !std.sys.Fs.exists(abs)? { fail Refusal { message: "$CONFIG_FILE: there is no ${config.home}" } }
+        let kind = page_kind_of(config.home) ?? fail Refusal { message: "$CONFIG_FILE: home must be a .md, .jsx or .tsx file, and is ${config.home}" }
+        let page = read_custom_page(root, "index.html", config.home, kind)?
+        by_path.insert("index.html", config.home.clone())
+        pages.push(page)
+    }
+
+    if !config.pages.is_empty() {
+        let folder = std.path.join(root, config.pages)
+        if std.sys.Fs.exists(folder)? {
+            let files: Vec<str> = []
+            add_custom_files(root, config.pages, mut files)?
+            files.sort()
+            for file in files {
+                let rel = file[config.pages.len() + 1..].clone()
+                let out_path = "${strip_page_ext(rel)}.html"
+                if !config.home.is_empty() && file == config.home { continue }
+                if by_path.lookup(out_path) is .Some(other) {
+                    fail Refusal { message: "both $other and $file write $out_path" }
+                }
+                let kind = page_kind_of(file) ?? continue
+                let page = read_custom_page(root, out_path, file, kind)?
+                by_path.insert(out_path, file.clone())
+                pages.push(page)
+            }
+        }
+    }
+    pages
+}
+
+priv fn add_custom_files(root: str, dir: str, mut files: Vec<str>) needs { std.sys.Fs } fails { std.sys.IoError } {
+    for entry in std.sys.Fs.list(std.path.join(root, dir))? {
+        if entry.name.starts_with(".") || entry.name.starts_with("_") { continue }
+        let path = std.path.join(dir, entry.name)
+        if entry.kind is .Dir {
+            if is_read(entry.name) { add_custom_files(root, path, mut files)? }
+        } else if page_kind_of(entry.name) is .Some(_) {
+            files.push(path)
+        }
+    }
+}
+
+priv fn read_custom_page(root: str, path: str, file: str, kind: PageKind) -> CustomPage needs { std.sys.Fs } fails { Refusal, std.sys.IoError } {
+    let default_title = title_of(std.path.file_name(strip_page_ext(path)) ?? "Page")
+    match kind {
+        .Ilha => CustomPage { path: path.clone(), file: file.clone(), kind: .Ilha, layout: .Full, title: default_title },
+        .Markdown => read_md_custom_page(path, file, read_text(std.path.join(root, file))?)?,
+    }
+}
+
+priv fn read_md_custom_page(path: str, file: str, text: str) -> CustomPage fails { Refusal } {
+    let page = CustomPage { path: path.clone(), file: file.clone(), kind: .Markdown, layout: .Docs, text: text.clone() }
+    if text.starts_with("---\n") && (try text.find_from("\n---\n", 3)) is .Ok(end) {
+        for line in text[4..std.num.max(end, 4)].clone().lines() {
+            let pair = line.split_once(":") ?? continue
+            let value = pair.after.trim()
+            for quote in ["\"", "'"] {
+                if value.len() > 1 && value.starts_with(quote) && value.ends_with(quote) { value = value[1..value.len() - 1].clone() }
+            }
+            match pair.before.trim() {
+                "title" => page.title = value,
+                "label" => page.label = value,
+                "description" => page.summary = value,
+                "image" => page.image = if value.starts_with("https://") { value } else { std.path.normalize(std.path.join(parent_of(file), value)) },
+                "noindex" => page.is_hidden = value == "true",
+                "footer" => page.has_footer = value != "false",
+                "layout" => page.layout = parse_layout(value, file)?,
+                _ => (),
+            }
+        }
+        page.text = text[end + 5..].clone()
+    }
+    let start = page.text.trim_start()
+    if start.starts_with("# ") {
+        let end = start.find("\n") ?? start.len()
+        let heading = start[2..end].trim()
+        if page.title.is_empty() || page.title == heading {
+            page.title = heading
+            if page.layout is .Docs { page.text = start[end..].trim_start() }
+        }
+    }
+    if page.title.is_empty() { page.title = title_of(std.path.file_name(strip_page_ext(path)) ?? "Page") }
+    page
+}
+
+priv fn read_public_files(root: str, folder: str) -> Vec<str> needs { std.sys.Fs } fails { Refusal, std.sys.IoError } {
+    if folder.is_empty() { return [] }
+    let abs = std.path.join(root, folder)
+    if !std.sys.Fs.exists(abs)? { fail Refusal { message: "$CONFIG_FILE: there is no $folder" } }
+    let found: Vec<str> = []
+    add_public_files(abs, "", mut found)?
+    found.sort()
+    found
+}
+
+priv fn add_public_files(base: str, dir: str, mut files: Vec<str>) needs { std.sys.Fs } fails { std.sys.IoError } {
+    for entry in std.sys.Fs.list(if dir.is_empty() { base.clone() } else { std.path.join(base, dir) })? {
+        if entry.name.starts_with(".") { continue }
+        let rel = if dir.is_empty() { entry.name.clone() } else { "$dir/${entry.name}" }
+        if entry.kind is .Dir { add_public_files(base, rel, mut files)? } else { files.push(rel) }
+    }
+}
+
+/// Stable asset slug for a custom page path: `index.html` -> `index`, `blog/launch.html` -> `blog-launch`.
+priv fn page_slug(path: str) -> str {
+    let base = path.strip_suffix(".html") ?? path.clone()
+    let out: Vec<u8> = []
+    let bytes: [u8] = base
+    for byte in bytes {
+        if (byte >= 'a' && byte <= 'z') || (byte >= 'A' && byte <= 'Z') || (byte >= '0' && byte <= '9') || byte == '-' || byte == '_' {
+            out.push(byte)
+        } else {
+            out.push('-')
+        }
+    }
+    let slug = std.text.from_utf8_lossy(out)
+    if slug.is_empty() { "page" } else { slug }
+}
+
+/// Compiles and server-renders all `.jsx`/`.tsx` Ilha pages in one batch subprocess.
+priv fn compile_ilha_pages(mut site: Site) needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Env } fails { Refusal, std.sys.IoError } {
+    let indices: Vec<u64> = []
+    for i in 0..site.project.custom_pages.len() {
+        if site.project.custom_pages[i].kind is .Ilha { indices.push(i) }
+    }
+    if indices.is_empty() { return }
+
+    let runtime = find_js_runtime()?
+    let stamp = std.sys.Clock.now()
+    let tmp = "/tmp/blud-ilha-$stamp"
+    std.sys.Fs.make_dir_all(tmp)?
+    defer { let _ = try std.sys.Fs.remove_tree(tmp) }
+
+    let runner = std.path.join(tmp, "runner.mjs")
+    put(runner, PAGE_RUNNER_JS)?
+
+    let node_paths = collect_node_paths(site.project.root)?
+    let props_list: Vec<str> = []
+    let job_pages: Vec<str> = []
+    for idx in indices {
+        let custom = site.project.custom_pages[idx]
+        let props_json = build_page_props_json(site, custom.path)
+        props_list.push(props_json.clone())
+        let abs = std.path.join(site.project.root, custom.file)
+        job_pages.push("{\"file\":${json(abs)},\"relFile\":${json(custom.file)},\"path\":${json(custom.path)},\"slug\":${json(page_slug(custom.path))},\"props\":$props_json}")
+    }
+
+    let paths_json = std.text.join([json(p) for p in node_paths], ",")
+    let job_json = "{\"nodePaths\":[$paths_json],\"tmpDir\":${json(tmp)},\"pages\":[${std.text.join(job_pages, ",")}]}\n"
+    let job_file = std.path.join(tmp, "job.json")
+    put(job_file, job_json)?
+
+    let command = std.sys.command(runtime)
+    command.cwd = site.project.root.clone()
+    command.args = [runner, job_file]
+    let output = try { std.sys.Process.run_status(command)? } catch {
+        std.sys.IoError { kind, .. } => fail Refusal { message: "cannot run $runtime to build custom Ilha pages: $kind" },
+    }
+    if !(output.status is .Code { code: 0 }) {
+        let detail = "${output.stderr.trim()}\n${output.stdout.trim()}".trim()
+        fail Refusal { message: "building custom Ilha pages failed:\n$detail" }
+    }
+
+    let result_file = std.path.join(tmp, "result.json")
+    if !std.sys.Fs.exists(result_file)? {
+        fail Refusal { message: "custom Ilha page build produced no output" }
+    }
+    let result_text = read_text(result_file)?
+    let decoded = try { std.json.decode<RunnerOutput>(result_text)? } catch {
+        std.json.Bad { .. } => fail Refusal { message: "custom Ilha page runner returned invalid JSON" },
+    }
+    if decoded.pages.len() != indices.len() {
+        fail Refusal { message: "custom Ilha page runner returned ${decoded.pages.len()} pages, expected ${indices.len()}" }
+    }
+
+    for k in 0..indices.len() {
+        let idx = indices[k]
+        let rendered = decoded.pages[k]
+        let file = site.project.custom_pages[idx].file.clone()
+        site.project.custom_pages[idx].text = rendered.html.clone()
+        site.project.custom_pages[idx].client_js = rendered.client_js.clone()
+        site.project.custom_pages[idx].style_css = rendered.css.clone()
+        site.project.custom_pages[idx].props_json = if rendered.hydrate { props_list[k].clone() } else { "" }
+        if !rendered.title.is_empty() { site.project.custom_pages[idx].title = rendered.title.clone() }
+        if !rendered.description.is_empty() { site.project.custom_pages[idx].summary = rendered.description.clone() }
+        if !rendered.label.is_empty() { site.project.custom_pages[idx].label = rendered.label.clone() }
+        site.project.custom_pages[idx].layout = parse_layout(rendered.layout, file)?
+        site.project.custom_pages[idx].is_hidden = rendered.noindex
+        site.project.custom_pages[idx].has_footer = rendered.footer
+        site.project.custom_pages[idx].markdown = rendered.markdown.clone()
+        let headings: Vec<Heading> = []
+        for h in rendered.headings { headings.push(Heading { level: h.level, id: h.id.clone(), text: h.text.clone() }) }
+        site.project.custom_pages[idx].headings = headings
+        if !rendered.image.is_empty() {
+            let img = if rendered.image.starts_with("https://") {
+                rendered.image.clone()
+            } else {
+                std.path.normalize(std.path.join(parent_of(file), rendered.image))
+            }
+            if !img.starts_with("https://") {
+                if img.starts_with("..") || !std.sys.Fs.exists(std.path.join(site.project.root, img))? {
+                    fail Refusal { message: "$file: there is no image $img" }
+                }
+                if !site.project.images.contains(img) { site.project.images.push(img.clone()) }
+                let _ = site.images.insert(img.clone())
+            }
+            site.project.custom_pages[idx].image = img
+        }
+    }
+}
+
+priv fn find_js_runtime() -> str needs { std.sys.Process, std.sys.Env } fails { Refusal } {
+    let custom = std.os.env("BLUD_JS_RUNTIME") ?? ""
+    if !custom.is_empty() { return custom }
+    for candidate in ["node", "bun"] {
+        let cmd = std.sys.command(candidate)
+        cmd.args = ["--version"]
+        if (try std.sys.Process.run_status(cmd)) is .Ok(out) && out.status is .Code { code: 0 } { return candidate.clone() }
+    }
+    fail Refusal { message: "building custom .jsx/.tsx Ilha pages needs node or bun on PATH (or BLUD_JS_RUNTIME)" }
+}
+
+priv fn collect_node_paths(root: str) -> Vec<str> needs { std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
+    let paths: Vec<str> = []
+    let extra = std.os.env("BLUD_NODE_PATH") ?? ""
+    for part in extra.split(":") {
+        if !part.is_empty() && std.sys.Fs.exists(part)? { paths.push(part.clone()) }
+    }
+    let project_nm = std.path.join(root, "node_modules")
+    if std.sys.Fs.exists(project_nm)? { paths.push(project_nm) }
+
+    // Check alongside the blud binary (e.g. <blud>/bin/blud -> <blud>/js/node_modules).
+    let exe_candidates: Vec<str> = ["/proc/self/exe"]
+    let args = std.os.args()
+    if !args.is_empty() { exe_candidates.push(args[0].clone()) }
+    for probe in exe_candidates {
+        if (try std.sys.Fs.resolve(probe)) is .Ok(exe) {
+            let bin_dir = std.path.parent(exe) ?? ""
+            let parent = std.path.parent(bin_dir) ?? ""
+            for candidate in [std.path.join(parent, "js/node_modules"), std.path.join(bin_dir, "js/node_modules")] {
+                if !candidate.is_empty() && std.sys.Fs.exists(candidate)? && !paths.contains(candidate) { paths.push(candidate.clone()) }
+            }
+        }
+    }
+    paths
+}
+
+priv fn build_page_props_json(site: Site, page_path: str) -> str {
+    let project = site_project(site)
+    let root = "../".repeat(page_path.split_views("/").len() - 1)
+    let out: Vec<u8> = Vec.with_capacity(2048)
+    out.push_str("{\"title\":${json(project.title)},\"version\":${json(project.version)},\"description\":${json(home_summary(project))},\"url\":${json(site.url)},\"root\":${json(root)},\"repository\":${json(project.repository.url)},\"guides\":[")
+    for i in 0..project.guides.len() {
+        let g = project.guides[i]
+        if i > 0 { out.push(',') }
+        let href = "${root}guide/${g.path}.html"
+        let summary = if g.summary.is_empty() { summary_of(g.text) } else { g.summary.clone() }
+        out.push_str("{\"title\":${json(g.title)},\"href\":${json(href)},\"group\":${json(g.group)},\"summary\":${json(summary)}}")
+    }
+    out.push_str("],\"namespaces\":[")
+    let names = site_namespaces(site)
+    for i in 0..names.len {
+        let name = names[i]
+        if i > 0 { out.push(',') }
+        let href = "${root}${space_page(name)}"
+        out.push_str("{\"name\":${json(name)},\"href\":${json(href)},\"summary\":${json(namespace_summary(project, name))}}")
+    }
+    out.push_str("],\"examples\":[")
+    for i in 0..project.examples.len() {
+        let ex = project.examples[i]
+        if i > 0 { out.push(',') }
+        let href = "${root}examples/${ex.name}.html"
+        out.push_str("{\"name\":${json(ex.name)},\"href\":${json(href)},\"summary\":${json(example_summary(ex))}}")
+    }
+    out.push_str("]}")
+    std.text.from_utf8_lossy(out)
+}

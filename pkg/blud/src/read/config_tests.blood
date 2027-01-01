@@ -21,11 +21,16 @@ test "the file of blud init is valid with all its options" {
     assert config.footer_links[0].href == "LICENSE"
     assert config.accent.dark == "#ff8080"
     assert config.code_font == "JetBrains Mono, monospace"
+    assert config.home == "pages/index.tsx"
+    assert config.pages == "pages"
+    assert config.public == "static"
 }
 
 test "nothing has to be given" {
     let config = parse_config("")?
     assert config.docs == "docs"
+    assert config.pages == "pages"
+    assert config.home.is_empty() && config.public.is_empty()
     assert config.has_source && config.has_agents && config.has_toggle && config.has_credit
 }
 

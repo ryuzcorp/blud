@@ -13,12 +13,29 @@ priv fn frame(site: Site, page: Page) -> str {
     out.push_str("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n")
     write_about(site, page, root, mut out)
     out.push_str(if config.icon.is_empty() { "<link rel=\"icon\" href=\"data:,\">\n" } else { "<link rel=\"icon\" href=\"${root}${escaped(asset_name("icon", config.icon))}\">\n" })
-    out.push_str("<link rel=\"stylesheet\" href=\"${root}assets/blud.css\"><script>")
+    out.push_str("<link rel=\"stylesheet\" href=\"${root}assets/blud.css\">")
+    if !page.style.is_empty() { out.push_str("<link rel=\"stylesheet\" href=\"${root}${escaped(page.style)}\">") }
+    out.push_str("<script>")
     out.push_str(THEME_BOOT)
     out.push_str("</script><script defer src=\"${root}assets/blud.js\"></script>\n")
+    if !page.script.is_empty() { out.push_str("<script defer src=\"${root}${escaped(page.script)}\"></script>\n") }
     out.push_str(project.head)
     out.push_str("</head>\n")
-    out.push_str(if page.path.starts_with("src/") { "<body class=\"wide\">\n" } else { "<body>\n" })
+    if page.layout is .Blank {
+        out.push_str("<body class=\"blank\">\n<a class=\"skip\" href=\"#main\">Skip to content</a>\n<main id=\"main\">\n")
+        out.push_str(page.body)
+        if page.has_footer { write_footer(site, page.path, mut out) }
+        out.push_str("</main>\n")
+        if !page.props_json.is_empty() {
+            out.push_str("<script type=\"application/json\" id=\"blud-page-props\">")
+            out.push_str(page.props_json.replace("<", "\\u003c"))
+            out.push_str("</script>\n")
+        }
+        out.push_str("</body></html>\n")
+        return std.text.from_utf8_lossy(out)
+    }
+    let body_class = if page.layout is .Full { " class=\"full\"" } else if page.path.starts_with("src/") { " class=\"wide\"" } else { "" }
+    out.push_str("<body$body_class>\n")
     out.push_str("<a class=\"skip\" href=\"#main\">Skip to content</a>\n")
     write_banner(site, page.path, mut out)
     out.push_str("<header class=\"top\">\n<div data-island=\"menu\">")
@@ -64,14 +81,20 @@ priv fn frame(site: Site, page: Page) -> str {
         out.push_str("</div>\n")
     }
     out.push_str(page.body)
-    write_footer(site, page.path, mut out)
+    if page.has_footer { write_footer(site, page.path, mut out) }
     out.push_str("</main>\n")
-    if page.headings.any({ heading => heading.level == 2 || heading.level == 3 }) {
+    if page.layout is .Docs && page.headings.any({ heading => heading.level == 2 || heading.level == 3 }) {
         out.push_str("<aside class=\"toc links\" aria-label=\"On this page\"><h2>On this page</h2><ul>\n")
         write_headings(page.headings, mut out)
         out.push_str("</ul></aside>\n")
     }
-    out.push_str("</div>\n</body></html>\n")
+    out.push_str("</div>\n")
+    if !page.props_json.is_empty() {
+        out.push_str("<script type=\"application/json\" id=\"blud-page-props\">")
+        out.push_str(page.props_json.replace("<", "\\u003c"))
+        out.push_str("</script>\n")
+    }
+    out.push_str("</body></html>\n")
     std.text.from_utf8_lossy(out)
 }
 

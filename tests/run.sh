@@ -128,6 +128,67 @@ printf 'url = "https://example.com"\nagents = false\ncards = false\n' >"$work/ow
 "$blud" build "$work/own" >/dev/null || fail "builds without files for agents"
 for file in llms.txt index.md skill.md pages.json .well-known og; do if [[ -e $work/own/site/$file ]]; then fail "$file is off"; else ok "$file is off"; fi; done
 if python3 tests/site.py "$work/own/site"; then ok "a site without them"; else fail "a site without them"; fi
+
+# Custom pages (.md and .tsx with Ilha) and static public files.
+mkdir -p "$work/own/pages/_components" "$work/own/static/media"
+echo "hello static" >"$work/own/static/media/note.txt"
+cat >"$work/own/pages/_components/Badge.tsx" <<'TSX'
+export const Badge = ({ label }: { label: string }) => <span class="badge">{label}</span>;
+TSX
+cat >"$work/own/pages/index.tsx" <<'TSX'
+import { atom } from "ilha";
+import { Badge } from "./_components/Badge.tsx";
+
+export const meta = {
+  title: "Custom Ilha Home",
+  description: "Built with Ilha inside blud.",
+  layout: "full",
+  markdown: "# Custom Ilha Home\n\nBuilt with Ilha inside blud.\n",
+};
+
+export default function Home(props: { title: string; guides: { title: string; href: string }[] }) {
+  const count = atom(0);
+  return (
+    <section class="hero">
+      <Badge label="ILHA" />
+      <h1>{props.title} Custom</h1>
+      <button type="button" onclick={() => count.update((n) => n + 1)}>
+        Clicks: {count}
+      </button>
+      {props.guides[0] ? <a href={props.guides[0].href}>{props.guides[0].title}</a> : null}
+    </section>
+  );
+}
+TSX
+cat >"$work/own/pages/about.md" <<'MD'
+---
+title: About Custom
+description: A custom Markdown page.
+layout: docs
+---
+
+Hello from a custom Markdown page with a link to `shapes.Circle`.
+MD
+cat >"$work/own/blud.toml" <<'TOML'
+title = "Shapes"
+url = "https://example.com"
+home = "pages/index.tsx"
+pages = "pages"
+public = "static"
+links = [{ text = "About", href = "pages/about.md" }]
+TOML
+"$blud" build "$work/own" -o "$work/custom-site" >/dev/null || fail "builds custom md and ilha pages"
+if python3 tests/site.py "$work/custom-site"; then ok "custom pages site valid"; else fail "custom pages site valid"; fi
+has "custom Ilha home renders SSR" custom-site/index.html 'Shapes Custom</h1>'
+has "custom Ilha home uses full layout" custom-site/index.html '<body class="full">'
+has "custom Ilha home emits hydration bundle" custom-site/index.html 'assets/pages/index.js'
+has "custom Ilha home writes client js" custom-site/assets/pages/index.js 'blud-page-props'
+has "custom Ilha home emits markdown" custom-site/index.md 'Built with Ilha inside blud.'
+has "custom md page renders" custom-site/about.html 'About Custom</h1>'
+has "custom md page resolves item links" custom-site/about.html 'api/shapes/struct.Circle.html'
+has "public static file copied" custom-site/media/note.txt 'hello static'
+if [[ -e $work/custom-site/_components ]]; then fail "underscore helper ignored"; else ok "underscore helper ignored"; fi
+
 printf 'url = "https://example.com"\ntheme.accent = "var(--x)"\n' >"$work/own/blud.toml"
 refuses "a color that no picture can have" "cards = false" "$blud" build "$work/own"
 echo 'redirects = { "guide/start" = "README.md" }' >"$work/own/blud.toml"

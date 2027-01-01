@@ -90,6 +90,7 @@ priv fn pages_of(project: Project) -> Map<str, str> {
     }
     for guide in project.guides { pages.insert(guide.file.clone(), "guide/${guide.path}.html") }
     if !project.guides.is_empty() { pages.insert(project.config.docs.clone(), "guide/${project.guides[0].path}.html") }
+    for custom in project.custom_pages { pages.insert(custom.file.clone(), custom.path.clone()) }
     pages.insert("README.md", "index.html")
     pages
 }

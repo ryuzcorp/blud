@@ -3,7 +3,7 @@ namespace blud
 
 /// A page to make. The numbers are places in the lists of the project.
 @derive(Copy)
-priv enum Task { Home, Guide(u64), Examples, Example(u64), Namespace(u64), Item(u64), Source(u64), Missing }
+priv enum Task { Home, Custom(u64), Guide(u64), Examples, Example(u64), Namespace(u64), Item(u64), Source(u64), Missing }
 
 /// What is left of a page once it is on the disk.
 priv struct Written {
@@ -35,6 +35,10 @@ priv const OURS: [str; 21] = ["api", "guide", "examples", "src", "files", "asset
 /// make is refused, because `-o .` would otherwise remove a project's `src`. `redirects` are the pages that blud makes outside of its own
 /// folders, which `.blud` lists for the next build.
 priv fn clear_output(out: str, redirects: [Link]) needs { std.sys.Fs } fails { std.sys.IoError, Refusal } {
+    clear_output_with(out, redirects, [])?
+}
+
+priv fn clear_output_with(out: str, redirects: [Link], extra: [str]) needs { std.sys.Fs } fails { std.sys.IoError, Refusal } {
     if std.sys.Fs.exists(out)? {
         let made = read_if_there(std.path.join(out, ".blud"))?
         let is_ours = !made.is_empty()
@@ -44,7 +48,8 @@ priv fn clear_output(out: str, redirects: [Link]) needs { std.sys.Fs } fails { s
         if is_ours {
             let names = OURS.to_vec()
             for line in made.lines() {
-                let path = std.path.normalize(line.strip_prefix("redirect ") ?? continue)
+                let raw = line.strip_prefix("redirect ") ?? line.strip_prefix("extra ") ?? continue
+                let path = std.path.normalize(raw)
                 if !path.starts_with("..") && !path.starts_with("/") { names.push(path) }
             }
             for name in names {
@@ -56,12 +61,28 @@ priv fn clear_output(out: str, redirects: [Link]) needs { std.sys.Fs } fails { s
     std.sys.Fs.make_dir_all(out)?
     let made = "Made by blud. The next build replaces it.\n"
     for redirect in redirects { made = "${made}redirect ${redirect_path(redirect.text)}\n" }
+    for path in extra { made = "${made}extra $path\n" }
     put(std.path.join(out, ".blud"), made)?
+}
+
+/// Extra generated paths outside `OURS` (custom pages and `public` files) recorded in `.blud` for clean rebuilds.
+priv fn extra_output_paths(site: Site) -> Vec<str> {
+    let paths: Vec<str> = []
+    for custom in site.project.custom_pages {
+        if custom.path == "index.html" { continue }
+        paths.push(custom.path.clone())
+        if site.project.config.has_agents { paths.push(markdown_path(custom.path)) }
+    }
+    for rel in site.project.public_files { paths.push(rel.clone()) }
+    paths
 }
 
 priv fn tasks_of(site: Site) -> Vec<Task> {
     let project = site_project(site)
     let tasks: Vec<Task> = [.Home]
+    for i in 0..project.custom_pages.len() {
+        if project.custom_pages[i].path != "index.html" { tasks.push(.Custom(i)) }
+    }
     for i in 0..project.guides.len() { tasks.push(.Guide(i)) }
     if !project.examples.is_empty() { tasks.push(.Examples) }
     for i in 0..project.examples.len() { tasks.push(.Example(i)) }
@@ -78,6 +99,7 @@ priv fn page_of(site: Site, task: Task) -> Page {
     let project = site_project(site)
     match task {
         .Home => home_page(site),
+        .Custom(i) => custom_page(site, project.custom_pages[i]),
         .Guide(i) => guide_page(site, i),
         .Examples => examples_page(site),
         .Example(i) => example_page(site, project.examples[i]),
@@ -131,6 +153,7 @@ priv fn path_of(site: Site, task: Task) -> str {
     let project = site_project(site)
     match task {
         .Home => "index.html",
+        .Custom(i) => project.custom_pages[i].path.clone(),
         .Guide(i) => "guide/${project.guides[i].path}.html",
         .Examples => "examples/index.html",
         .Example(i) => "examples/${project.examples[i].name}.html",
@@ -177,6 +200,7 @@ priv fn write_site(site: Site, out: str, url: str) -> Built needs { std.sys.Fs, 
     put(std.path.join(out, "assets/search.js"), search_script(entries))?
     put(std.path.join(out, "assets/blud.css"), "$THEME_CSS${theme_css(project.config)}${project.css}")?
     copy_files(project, out)?
+    write_custom_assets(project, out)?
     put(std.path.join(out, "assets/blud.js"), THEME_JS)?
     if project.config.has_agents { write_for_agents(site, entries, written, out)? }
     // Without it GitHub Pages leaves out files, and takes longer.
@@ -216,6 +240,28 @@ priv fn copy_files(project: Project, out: str) needs { std.sys.Fs } fails { std.
         files.push((path.clone(), "files/$path"))
     }
     for (from, to) in files { if !from.is_empty() { put(std.path.join(out, to), std.sys.Fs.read(std.path.join(project.root, from))?)? } }
+    if !project.config.public.is_empty() {
+        let base = std.path.join(project.root, project.config.public)
+        for rel in project.public_files {
+            let dir = parent_of(rel)
+            if !dir.is_empty() { std.sys.Fs.make_dir_all(std.path.join(out, dir))? }
+            put(std.path.join(out, rel), std.sys.Fs.read(std.path.join(base, rel))?)?
+        }
+    }
+}
+
+priv fn write_custom_assets(project: Project, out: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let made_dir = false
+    for custom in project.custom_pages {
+        if custom.client_js.is_empty() && custom.style_css.is_empty() { continue }
+        if !made_dir {
+            std.sys.Fs.make_dir_all(std.path.join(out, "assets/pages"))?
+            made_dir = true
+        }
+        let slug = page_slug(custom.path)
+        if !custom.client_js.is_empty() { put(std.path.join(out, "assets/pages/$slug.js"), custom.client_js)? }
+        if !custom.style_css.is_empty() { put(std.path.join(out, "assets/pages/$slug.css"), custom.style_css)? }
+    }
 }
 
 priv fn entries_of(site: Site, tasks: [Task], written: [Written]) -> Vec<Entry> {
@@ -224,13 +270,17 @@ priv fn entries_of(site: Site, tasks: [Task], written: [Written]) -> Vec<Entry> 
     for i in 0..tasks.len() {
         let page = written[i]
         let (kind, name) = match tasks[i] {
+            .Custom(_) => {
+                if page.is_hidden { continue }
+                ("page", page.title.clone())
+            },
             .Guide(at) => ("guide", project.guides[at].title.clone()),
             .Example(at) => ("example", project.examples[at].name.clone()),
             .Namespace(at) => ("namespace", site_namespaces(site)[at].clone()),
             .Item(at) => (project.items[at].kind.word(), project.items[at].name.clone()),
             .Home | .Examples | .Source(_) | .Missing => continue,
         }
-        entries.push(Entry { kind: kind, name: name, href: page.path.clone(), summary: page.summary.clone() })
+        entries.push(Entry { kind: kind, name: name, href: page.path.clone(), summary: page.summary.clone(), has_markdown: !page.markdown.is_empty() })
     }
     for at in 0..project.items.len() {
         let item = project.items[at]

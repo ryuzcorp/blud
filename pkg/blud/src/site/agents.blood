@@ -14,12 +14,12 @@ priv fn llms_text(site: Site, entries: [Entry]) -> str {
     if !project.config.notes.is_empty() { out.push_str("\n${project.config.notes.trim()}\n") }
     out.push_str("\nEvery page is also there as Markdown: write `.md` for `.html` in its address.\n")
     write_guide_map(site, "##", mut out)
-    for (title, kinds) in [("Namespaces", "namespace"), ("API", ""), ("Examples", "example")] {
+    for (title, kinds) in [("Pages", "page"), ("Namespaces", "namespace"), ("API", ""), ("Examples", "example")] {
         let is_first = true
         for entry in entries {
-            let is_listed = if kinds.is_empty() { entry.kind != "guide" && entry.kind != "namespace" && entry.kind != "example" } else { entry.kind == kinds }
+            let is_listed = if kinds.is_empty() { entry.kind != "guide" && entry.kind != "page" && entry.kind != "namespace" && entry.kind != "example" } else { entry.kind == kinds }
             // What is on the page of another item is in that page's Markdown.
-            if !is_listed || entry.href.contains("#") { continue }
+            if !is_listed || entry.href.contains("#") || !entry.has_markdown { continue }
             if is_first { out.push_str("\n## $title\n\n") }
             is_first = false
             write_map_line(site.url, entry, mut out)

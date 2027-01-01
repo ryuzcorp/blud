@@ -3,12 +3,13 @@ namespace blud
 
 /// What the lists say of a page, or of a section of one.
 priv struct Entry {
-    /// `Kind.word`, `method`, `guide`, `example` or `namespace`.
+    /// `Kind.word`, `method`, `guide`, `page`, `example` or `namespace`.
     kind: str
     name: str
     /// From the root of the site.
     href: str
     summary: str = ""
+    has_markdown: bool = true
 }
 
 /// `assets/search.js`. It is a script and not JSON because a page opened from the disk may not fetch.

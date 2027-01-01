@@ -254,6 +254,28 @@ main {
   max-width: none;
 }
 
+.full .shell {
+  display: block;
+}
+
+.full .side,
+.full .toc {
+  display: none;
+}
+
+.full main,
+.blank main {
+  max-width: none;
+  padding: 0;
+}
+
+.full main > footer,
+.blank main > footer {
+  max-width: 72rem;
+  margin: 0 auto;
+  padding: 2rem 1.5rem 3rem;
+}
+
 footer {
   display: flex;
   flex-wrap: wrap;

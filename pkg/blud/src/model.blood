@@ -145,6 +145,39 @@ pub struct Link {
     href: str
 }
 
+@derive(Copy, Eq)
+pub enum PageKind { Markdown, Ilha }
+
+@derive(Copy, Eq)
+pub enum PageLayout { Docs, Full, Blank }
+
+/// A custom page from `home` or `pages/`: Markdown or an Ilha `.jsx`/`.tsx` component.
+pub struct CustomPage {
+    /// From the root of the site: `index.html`, `about.html`, `blog/launch.html`.
+    path: str
+    /// Relative to the root of the project: `pages/index.tsx`, `pages/about.md`.
+    file: str
+    kind: PageKind
+    layout: PageLayout = .Full
+    title: str = ""
+    label: str = ""
+    summary: str = ""
+    image: str = ""
+    is_hidden: bool = false
+    has_footer: bool = true
+    /// For Markdown pages: text without front matter. For Ilha pages: pre-rendered HTML.
+    text: str = ""
+    headings: Vec<Heading> = []
+    /// Bundled client script for an Ilha page, or "".
+    client_js: str = ""
+    /// Bundled page CSS for an Ilha page, or "".
+    style_css: str = ""
+    /// Serialized JSON props passed to an Ilha page, or "".
+    props_json: str = ""
+    /// Markdown for agents, or "".
+    markdown: str = ""
+}
+
 /// What `blud.toml` says, and the options of the command. "" stands for what is not given.
 pub struct Config {
     title: str = ""
@@ -159,6 +192,12 @@ pub struct Config {
     redirects: Vec<Link> = []
     docs: str = "docs"
     examples: str = "examples"
+    /// A custom `.md`, `.jsx` or `.tsx` file for `index.html`, or "".
+    home: str = ""
+    /// Folder of custom `.md`, `.jsx` or `.tsx` pages, or "".
+    pages: str = "pages"
+    /// Folder of static files copied verbatim to the site root, or "".
+    public: str = ""
     /// Pages with the source.
     has_source: bool = true
     /// Markdown pages and llms.txt.
@@ -209,6 +248,9 @@ pub struct Project {
     sources: Vec<Source> = []
     guides: Vec<Guide> = []
     examples: Vec<Example> = []
+    custom_pages: Vec<CustomPage> = []
+    /// Relative paths inside `config.public`.
+    public_files: Vec<str> = []
     repository: Repository = Repository {}
     /// The CSS and the HTML for all pages that the project has of its own.
     css: str = ""
@@ -262,4 +304,12 @@ pub struct Page {
     body: str
     /// The same for agents, as Markdown. "" if it has none.
     markdown: str = ""
+    layout: PageLayout = .Docs
+    has_footer: bool = true
+    /// Page-specific client script path from the root of the site, or "".
+    script: str = ""
+    /// Page-specific stylesheet path from the root of the site, or "".
+    style: str = ""
+    /// Serialized JSON props for Ilha client hydration, or "".
+    props_json: str = ""
 }
