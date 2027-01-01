@@ -1,0 +1,17 @@
+amends "hk:/Config.pkl"
+
+local checks = new Mapping {
+    ["check"] {
+        glob = List("pkg/**", "js/**", "scripts/**", "tests/**", "package.lock", "workspace.blood")
+        check = "./scripts/check.sh"
+    }
+}
+
+hooks {
+    ["check"] {
+        steps = checks
+    }
+    ["pre-push"] {
+        steps = checks
+    }
+}

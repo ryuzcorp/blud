@@ -1,7 +1,7 @@
 /// `blud build PROJECT`: the command.
 namespace blud
 
-priv const VERSION: str = "0.3.0"
+priv const VERSION: str = "0.3.1"
 
 /// Documentation of Blood libraries and apps, as a static site.
 @derive(cli.Command)

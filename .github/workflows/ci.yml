@@ -26,8 +26,8 @@ jobs:
           persist-credentials: false
       - name: Install Bless and Nub
         env:
-          BLESS: bd969a07b9ceb0e4f1e9092f708f9149da92a70a
-          BLESS_VERSION: 0.1.0-beta.3
+          BLESS: 790515f751f2ab361abdca4642624bf27df7f5af
+          BLESS_VERSION: 0.1.0-beta.9
           BLESS_INSTALL_DIR: /usr/local/bin
         run: |
           curl -fsSL "https://raw.githubusercontent.com/ryuzcorp/bless/$BLESS/scripts/install.sh" | sudo -E sh

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runs bin/blud on tests/project and looks at the site. Needs Blood 0.0.25 and Python 3.
+# Runs bin/blud on tests/project and looks at the site. Needs Blood 0.0.30 and Python 3.
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit
 blud=$PWD/bin/blud

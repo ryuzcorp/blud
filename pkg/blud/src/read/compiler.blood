@@ -46,7 +46,7 @@ priv fn ask(project: Project, blood: str) -> Vec<Found> needs { std.sys.Process 
         std.sys.IoError { kind, .. } => fail Refusal { message: "cannot run the Blood compiler, $blood: $kind. Name it with --blood." },
     }
     let answer = try { std.json.decode<Answer>(output.stdout)? } catch {
-        std.json.Bad { .. } => fail Refusal { message: "$blood did not answer as expected. blud needs Blood 0.0.25.\n${output.stderr.trim()}${output.stdout.trim()}".trim() },
+        std.json.Bad { .. } => fail Refusal { message: "$blood did not answer as expected. blud needs Blood 0.0.30.\n${output.stderr.trim()}${output.stdout.trim()}".trim() },
     }
     if !answer.diagnostics.is_empty() {
         let text = std.text.join(answer.diagnostics, "\n")

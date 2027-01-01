@@ -235,7 +235,22 @@ priv fn read_file_docs(text: str, file: str, mut docs: Vec<FileDoc>) {
 
 /// A project is called like its only package, or like the one whose name all others start with, or else like its folder.
 priv fn name_project(mut project: Project, title: str) {
-    let main = project.packages.find_index({ package => project.packages.all({ other => other.name == package.name || other.name.starts_with("${package.name}.") }) })
+    let main: Option<u64> = .None
+    for i in 0..project.packages.len() {
+        let name = project.packages[i].name
+        let is_main = true
+        for j in 0..project.packages.len() {
+            let other = project.packages[j].name
+            if other != name && !other.starts_with("${name}.") {
+                is_main = false
+                break
+            }
+        }
+        if is_main {
+            main = .Some(i)
+            break
+        }
+    }
     let version = project.packages[main ?? 0].version.clone()
     // Without a main package it only has a version that is that of all.
     if main is .Some(_) || project.packages.all({ package => package.version == version }) { project.version = version }
