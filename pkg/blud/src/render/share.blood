@@ -5,6 +5,7 @@ namespace blud
 priv fn title_tag(site: Site, page: Page) -> str {
     let title = site.project.title
     if page.path == "index.html" {
+        if !page.title.is_empty() && page.title != title { return page.title.clone() }
         let about = page.summary.strip_suffix(".") ?? page.summary.clone()
         // Search engines cut off what is longer.
         return if about.is_empty() || title.len() + about.len() > 65 { title.clone() } else { "$title: $about" }
